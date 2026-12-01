@@ -59,14 +59,16 @@ public sealed class ViewportPreviewBuilderTests
         Assert.Equal(2, l1.RowCount);
         Assert.Equal(3, l1.ElementCount); // элемент без координат (id=4) не попадает в геометрию
         Assert.Equal(2, l1.Segments.Count(s => s.Kind == PreviewLineKind.RowBandTop));
-        Assert.Equal(2, l1.Segments.Count(s => s.Kind == PreviewLineKind.RowBandBottom));
+        Assert.True(l1.Segments.Count(s => s.Kind == PreviewLineKind.RowBandBottom) > 2); // пунктирные нижние границы
         Assert.Equal(4, l1.Segments.Count(s => s.Kind == PreviewLineKind.RowBandSide));
+        Assert.Equal(5, l1.Segments.Count(s => s.Kind == PreviewLineKind.GridColumn)); // 2 рамки + 3 уникальных X-столбца (0, 500, 2000)
         Assert.Equal(1, l1.Segments.Count(s => s.Kind == PreviewLineKind.OrderPathInRow));
-        Assert.Equal(1, l1.Segments.Count(s => s.Kind == PreviewLineKind.OrderPathRowJump));
+        Assert.True(l1.Segments.Count(s => s.Kind == PreviewLineKind.OrderPathRowJump) > 1); // пунктирный перенос на новый ряд
         Assert.Equal(4, l1.Segments.Count(s => s.Kind == PreviewLineKind.OrderArrow));
-        Assert.Equal(8, l1.Segments.Count(s => s.Kind == PreviewLineKind.MarkerStart)); // внутренний и внешний ромб на #1
-        Assert.Equal(4, l1.Segments.Count(s => s.Kind == PreviewLineKind.MarkerConflict));
-        Assert.Equal(4, l1.Segments.Count(s => s.Kind == PreviewLineKind.MarkerNormal));
+        Assert.Equal(10, l1.Segments.Count(s => s.Kind == PreviewLineKind.MarkerStart)); // внешний ромб (4) + ромб и перекрестие #1 (6)
+        Assert.Equal(6, l1.Segments.Count(s => s.Kind == PreviewLineKind.MarkerConflict));
+        Assert.Equal(6, l1.Segments.Count(s => s.Kind == PreviewLineKind.MarkerNormal));
+        Assert.Equal(11, l1.Segments.Count(s => s.Kind == PreviewLineKind.OrderLabel)); // цифры 1 (2) + 2 (5) + 3 (4)
 
         // Проверка совпадения Y полос с RowClusterSpatialSorter
         var expectedClusters = _sorter.ClusterWithinLevel(elements.Take(4).ToArray(), 500.0);
@@ -76,8 +78,9 @@ public sealed class ViewportPreviewBuilderTests
         var l2 = scene.Layers[1];
         Assert.Equal(20L, l2.LevelId);
         Assert.Equal(3300.0, l2.ElevationMm);
-        Assert.Equal(4, l2.Segments.Count(s => s.Kind == PreviewLineKind.MarkerReadOnly));
+        Assert.Equal(6, l2.Segments.Count(s => s.Kind == PreviewLineKind.MarkerReadOnly)); // ромб + перекрестие
         Assert.Equal(4, l2.Segments.Count(s => s.Kind == PreviewLineKind.MarkerStart)); // внешний ромб #1 на уровне
+        Assert.Equal(2, l2.Segments.Count(s => s.Kind == PreviewLineKind.OrderLabel)); // цифра 1 (2 штриха)
     }
 
     [Fact]
@@ -110,6 +113,7 @@ public sealed class ViewportPreviewBuilderTests
     }
 
     [Theory]
+    [InlineData(160)]
     [InlineData(55)]
     [InlineData(40)]
     [InlineData(28)]

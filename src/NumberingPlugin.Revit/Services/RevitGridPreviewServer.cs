@@ -422,7 +422,8 @@ internal sealed class RevitGridPreviewServer : IDirectContext3DServer, IDisposab
 
     /// <summary>
     /// Вычисляет Z-координату отрисовки на плане в футах внутри видимого диапазона <see cref="PlanViewRange"/>:
-    /// чуть ниже <c>CutPlane</c> для обычных планов (и выше нижней плоскости отсечения) или чуть выше <c>CutPlane</c> для планов потолков.
+    /// для обычных планов — строго выше <c>CutPlane</c> (в сторону <c>TopClipPlane</c>), чтобы линии, маркеры
+    /// и стрелки не перекрывались заливкой рассечённых стен; для планов потолков — чуть ниже <c>CutPlane</c>.
     /// </summary>
     private static double ComputePlanRenderZFeet(ViewPlan viewPlan, double fallbackLevelElevationFt)
     {
@@ -430,7 +431,7 @@ internal sealed class RevitGridPreviewServer : IDirectContext3DServer, IDisposab
         using PlanViewRange? viewRange = viewPlan.GetViewRange();
         if (viewRange is null || !viewRange.IsValidObject)
         {
-            return baseElevation + 300.0 * MmToFeet;
+            return baseElevation + 1500.0 * MmToFeet;
         }
 
         Document doc = viewPlan.Document;
@@ -440,40 +441,40 @@ internal sealed class RevitGridPreviewServer : IDirectContext3DServer, IDisposab
 
         if (viewPlan.ViewType == ViewType.CeilingPlan)
         {
-            if (hasCut && hasTop && topZ > cutZ)
+            if (hasCut && hasBottom && cutZ > bottomZ + 0.02)
             {
-                return cutZ + Math.Min(0.15, (topZ - cutZ) * 0.15);
+                return cutZ - Math.Min(0.5, (cutZ - bottomZ) * 0.35);
             }
 
             if (hasCut)
             {
-                return cutZ + 0.10;
-            }
-
-            if (hasTop)
-            {
-                return topZ - 0.10;
-            }
-        }
-        else
-        {
-            if (hasCut && hasBottom && cutZ > bottomZ)
-            {
-                return cutZ - Math.Min(0.15, (cutZ - bottomZ) * 0.15);
-            }
-
-            if (hasCut)
-            {
-                return cutZ - 0.10;
+                return cutZ - 0.08;
             }
 
             if (hasBottom)
             {
-                return bottomZ + 0.10;
+                return bottomZ + 0.15;
             }
+
+            return baseElevation + 300.0 * MmToFeet;
         }
 
-        return baseElevation + 300.0 * MmToFeet;
+        if (hasCut && hasTop && topZ > cutZ + 0.02)
+        {
+            return cutZ + Math.Min(0.5, (topZ - cutZ) * 0.35);
+        }
+
+        if (hasCut)
+        {
+            return cutZ + 0.08;
+        }
+
+        if (hasTop)
+        {
+            return topZ - 0.15;
+        }
+
+        return baseElevation + 1500.0 * MmToFeet;
     }
 
     /// <summary>Разрешает абсолютную отметку заданной плоскости <see cref="PlanViewPlane"/> в футах (с учетом <c>Current</c> и явного уровня).</summary>
@@ -647,10 +648,10 @@ internal sealed class RevitGridPreviewServer : IDirectContext3DServer, IDisposab
         }
     }
 
-    /// <summary>Создает разовую палитру из 10 непрозрачных цветов (<c>transparency = 0</c>) по всем <see cref="PreviewLineKind"/>.</summary>
+    /// <summary>Создает разовую палитру из 12 непрозрачных цветов (<c>transparency = 0</c>) по всем <see cref="PreviewLineKind"/>.</summary>
     private static ColorWithTransparency[] CreateColorPalette()
     {
-        var palette = new ColorWithTransparency[10];
+        var palette = new ColorWithTransparency[12];
         palette[(int)PreviewLineKind.RowBandTop] = new ColorWithTransparency(37, 99, 235, 0);
         palette[(int)PreviewLineKind.RowBandBottom] = new ColorWithTransparency(96, 165, 250, 0);
         palette[(int)PreviewLineKind.RowBandSide] = new ColorWithTransparency(147, 197, 253, 0);
@@ -661,6 +662,8 @@ internal sealed class RevitGridPreviewServer : IDirectContext3DServer, IDisposab
         palette[(int)PreviewLineKind.MarkerNormal] = new ColorWithTransparency(15, 118, 110, 0);
         palette[(int)PreviewLineKind.MarkerConflict] = new ColorWithTransparency(220, 38, 38, 0);
         palette[(int)PreviewLineKind.MarkerReadOnly] = new ColorWithTransparency(217, 119, 6, 0);
+        palette[(int)PreviewLineKind.GridColumn] = new ColorWithTransparency(191, 219, 254, 0);
+        palette[(int)PreviewLineKind.OrderLabel] = new ColorWithTransparency(15, 23, 42, 0);
         return palette;
     }
 

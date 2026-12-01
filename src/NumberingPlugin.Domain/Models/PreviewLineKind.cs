@@ -34,5 +34,11 @@ public enum PreviewLineKind
     MarkerConflict = 8,
 
     /// <summary>Маркер элемента, доступного только для чтения (будет пропущен при записи).</summary>
-    MarkerReadOnly = 9
+    MarkerReadOnly = 9,
+
+    /// <summary>Вертикальная линия столбца сетки (по X-кластерам элементов) и внешняя рамка области нумерации уровня.</summary>
+    GridColumn = 10,
+
+    /// <summary>Штрих векторного порядкового номера элемента (1, 2, 3...) рядом с маркером.</summary>
+    OrderLabel = 11
 }
