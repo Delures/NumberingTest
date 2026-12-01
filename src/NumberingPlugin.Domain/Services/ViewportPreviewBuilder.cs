@@ -467,29 +467,29 @@ public sealed class ViewportPreviewBuilder : IViewportPreviewBuilder
 
         if (fullDetailedBase <= budget)
         {
-            simplificationNote = $"Сетка: без номеров у маркеров (лимит {budget} сегм.)";
+            simplificationNote = "Сетка упрощена: скрыты подписи номеров (много элементов)";
             return DetailLevel.FullNoLabels;
         }
 
         if (solidBandSegments + solidPathSegments + crossMarkerSegments <= budget)
         {
-            simplificationNote = $"Сетка: без стрелок, упрощённые маркеры (лимит {budget} сегм.)";
+            simplificationNote = "Сетка упрощена: без стрелок и подписей (много элементов)";
             return DetailLevel.CompactMarkers;
         }
 
         if (solidBandSegments + solidPathSegments <= budget)
         {
-            simplificationNote = $"Сетка: полосы и маршрут без маркеров (лимит {budget} сегм.)";
+            simplificationNote = "Сетка упрощена: только полосы и маршрут (много элементов)";
             return DetailLevel.BandsAndPath;
         }
 
         if (solidBandSegments <= budget)
         {
-            simplificationNote = $"Сетка: только полосы рядов (лимит {budget} сегм.)";
+            simplificationNote = "Сетка упрощена: только полосы рядов (много элементов)";
             return DetailLevel.BandsOnly;
         }
 
-        simplificationNote = $"Сетка: показана часть линий рядов (лимит {budget} сегм.)";
+        simplificationNote = "Сетка упрощена: показана часть рядов (много элементов)";
         return DetailLevel.TruncatedBands;
     }
 

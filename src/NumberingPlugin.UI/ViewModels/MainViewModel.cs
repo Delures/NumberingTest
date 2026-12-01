@@ -775,10 +775,10 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         {
             IsViewportPreviewSimplified = previewScene.IsSimplified;
             ViewportPreviewHint = previewScene.IsEmpty
-                ? "Сетка: нет элементов с координатами"
+                ? "Сетка: нет элементов на плане"
                 : previewScene.IsSimplified
-                    ? (previewScene.SimplificationNote ?? $"Сетка: упрощено ({previewScene.TotalSegments} сегм.)")
-                    : $"Сетка: {previewScene.Layers.Count} ур., {previewScene.TotalSegments} сегм.";
+                    ? (previewScene.SimplificationNote ?? "Сетка отображается в упрощённом виде")
+                    : $"Сетка на виде: {previewScene.Layers.Count} ур.";
             HasViewportPreviewInfo = true;
             _ = UpdateViewportPreviewSafeAsync(_currentDocument, previewScene);
         }
