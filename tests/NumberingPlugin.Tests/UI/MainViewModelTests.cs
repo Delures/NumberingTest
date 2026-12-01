@@ -9,7 +9,7 @@ namespace NumberingPlugin.Tests.UI;
 
 public sealed class MainViewModelTests
 {
-    private static (MainViewModel Vm, FakeRevitDocumentGateway Gateway, FakeDocumentEventsSource Events, InMemorySettingsRepository Settings) CreateSut()
+    private static (MainViewModel Vm, FakeRevitDocumentGateway Gateway, FakeDocumentEventsSource Events, InMemorySettingsRepository Settings, FakeViewportPreviewService Preview) CreateSut()
     {
         var gateway = new FakeRevitDocumentGateway();
         gateway.ElementsByCategory["Doors"] = new List<ElementSnapshot>
@@ -25,22 +25,26 @@ public sealed class MainViewModelTests
 
         var settingsRepo = new InMemorySettingsRepository();
         var eventsSource = new FakeDocumentEventsSource();
+        var previewService = new FakeViewportPreviewService();
+        var sorter = new RowClusterSpatialSorter();
         var appService = new NumberingApplicationService(
             new FakeCategoryRegistry(),
             gateway,
             settingsRepo,
             new NumberingTemplateParser(),
-            new NumberingPlanner(new RowClusterSpatialSorter()),
+            new NumberingPlanner(sorter),
+            new ViewportPreviewBuilder(sorter),
+            previewService,
             new FakeAppLogger());
 
         var vm = new MainViewModel(appService, eventsSource, debounceMs: 0);
-        return (vm, gateway, eventsSource, settingsRepo);
+        return (vm, gateway, eventsSource, settingsRepo, previewService);
     }
 
     [Fact]
     public async Task InitializeAsync_LoadsCategoryAndBuildsPreviewRows()
     {
-        var (vm, _, _, _) = CreateSut();
+        var (vm, _, _, _, _) = CreateSut();
 
         await vm.InitializeAsync();
 
@@ -53,7 +57,7 @@ public sealed class MainViewModelTests
     [Fact]
     public async Task TemplateText_WhenInvalid_ShowsErrorImmediatelyAndDisablesApply()
     {
-        var (vm, _, _, _) = CreateSut();
+        var (vm, _, _, _, _) = CreateSut();
         await vm.InitializeAsync();
 
         vm.TemplateText = "Д-{НеизвестныйТокен}";
@@ -66,7 +70,7 @@ public sealed class MainViewModelTests
     [Fact]
     public async Task SelectionChanged_ActivatesImplicitSelectionScope_AndToggleShowAllOverridesIt()
     {
-        var (vm, _, eventsSource, _) = CreateSut();
+        var (vm, _, eventsSource, _, _) = CreateSut();
         await vm.InitializeAsync();
 
         eventsSource.RaiseSelectionChanged(new long[] { 1 });
@@ -87,7 +91,7 @@ public sealed class MainViewModelTests
     [Fact]
     public async Task DocumentClosing_ClearsTableAndBlocksApply()
     {
-        var (vm, gateway, eventsSource, _) = CreateSut();
+        var (vm, gateway, eventsSource, _, _) = CreateSut();
         await vm.InitializeAsync();
 
         eventsSource.RaiseDocumentClosing(gateway.Status.Document!);
@@ -101,7 +105,7 @@ public sealed class MainViewModelTests
     [Fact]
     public async Task ApplyCommand_CleanApply_DoesNotAutoOpenModalAndEnablesFooterSummaryButton()
     {
-        var (vm, gateway, _, _) = CreateSut();
+        var (vm, gateway, _, _, _) = CreateSut();
         await vm.InitializeAsync();
 
         ApplyResult? autoOpened = null;
@@ -127,7 +131,7 @@ public sealed class MainViewModelTests
     [Fact]
     public async Task ApplyCommand_WithWarningsOnly_DoesNotAutoOpenModalButHighlightsSummaryButton()
     {
-        var (vm, gateway, _, _) = CreateSut();
+        var (vm, gateway, _, _, _) = CreateSut();
         gateway.SimulatedWarnings.Add("Дублирование значения параметра Марка");
         await vm.InitializeAsync();
 
@@ -145,7 +149,7 @@ public sealed class MainViewModelTests
     [Fact]
     public async Task ApplyCommand_WithSkippedElements_AutoOpensSummaryModal()
     {
-        var (vm, gateway, _, _) = CreateSut();
+        var (vm, gateway, _, _, _) = CreateSut();
         gateway.SimulatedApplySkips.Add(new SkippedElementInfo(1, "Дверь ДГ-1", "Занят пользователем"));
         await vm.InitializeAsync();
 
@@ -158,5 +162,57 @@ public sealed class MainViewModelTests
         Assert.Single(autoOpened!.Skipped);
         Assert.True(vm.HasLastApplyWarningsOrSkips);
         Assert.Equal("Сводка (пропущ.: 1)", vm.SummaryButtonText);
+    }
+
+    [Fact]
+    public async Task ViewportPreviewToggle_UpdatesAndClearsPreviewScene()
+    {
+        var (vm, _, _, _, preview) = CreateSut();
+        await vm.InitializeAsync();
+
+        vm.IsViewportPreviewEnabled = true;
+        await Task.Delay(50);
+
+        Assert.True(vm.HasViewportPreviewInfo);
+        Assert.NotNull(preview.LastScene);
+        Assert.True(preview.UpdateCalls >= 1);
+
+        int prevUpdates = preview.UpdateCalls;
+        vm.RowToleranceText = "200";
+        await Task.Delay(50);
+        Assert.True(preview.UpdateCalls > prevUpdates);
+
+        vm.IsViewportPreviewEnabled = false;
+        await Task.Delay(30);
+
+        Assert.False(vm.HasViewportPreviewInfo);
+        Assert.Null(preview.LastScene);
+        Assert.True(preview.ClearCalls >= 1);
+    }
+
+    [Fact]
+    public async Task WindowHiddenAndDocumentClosing_ClearViewportPreview()
+    {
+        var (vm, gateway, eventsSource, _, preview) = CreateSut();
+        await vm.InitializeAsync();
+
+        vm.IsViewportPreviewEnabled = true;
+        await Task.Delay(50);
+        Assert.NotNull(preview.LastScene);
+
+        int clearsBeforeHide = preview.ClearCalls;
+        vm.OnWindowHidden();
+        Assert.True(preview.ClearCalls > clearsBeforeHide);
+
+        vm.OnWindowShown();
+        vm.RowToleranceText = "300";
+        await Task.Delay(50);
+        Assert.NotNull(preview.LastScene);
+
+        int clearsBeforeClose = preview.ClearCalls;
+        eventsSource.RaiseDocumentClosing(gateway.Status.Document!);
+        await Task.Delay(40);
+        Assert.True(preview.ClearCalls > clearsBeforeClose);
+        Assert.False(vm.HasViewportPreviewInfo);
     }
 }

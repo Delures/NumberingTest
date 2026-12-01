@@ -18,4 +18,8 @@ public interface ISpatialSorter
     IReadOnlyList<ElementSnapshot> SortWithinLevel(
         IReadOnlyList<ElementSnapshot> elements,
         double rowToleranceMm);
+
+    SpatialLevelClustering ClusterWithinLevel(
+        IReadOnlyList<ElementSnapshot> elements,
+        double rowToleranceMm);
 }

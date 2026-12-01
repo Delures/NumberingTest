@@ -38,6 +38,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     /// <summary>Глушит partial-хуки при программной установке свойств (восстановление настроек, сброс флагов), чтобы не запускать лишние пересчеты и сохранения.</summary>
     private bool _suppressSideEffects;
     private bool _isInitialized;
+    private bool _isWindowVisible = true;
 
     /// <summary>Запись в Revit завершена с пропусками — окно (MainWindow) автоматически показывает сводку.</summary>
     public event EventHandler<ApplyResult>? ApplyCompleted;
@@ -164,6 +165,18 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     /// <summary>Надпись кнопки «Сводка»; при пропусках/предупреждениях дополняется их количеством.</summary>
     [ObservableProperty]
     private string _summaryButtonText = "Сводка";
+
+    [ObservableProperty]
+    private bool _isViewportPreviewEnabled;
+
+    [ObservableProperty]
+    private string _viewportPreviewHint = string.Empty;
+
+    [ObservableProperty]
+    private bool _hasViewportPreviewInfo;
+
+    [ObservableProperty]
+    private bool _isViewportPreviewSimplified;
 
     /// <summary>
     /// Создает ViewModel: захватывает SynchronizationContext UI-потока (события Revit приходят
@@ -341,6 +354,35 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     partial void OnIsBusyChanged(bool value) => NotifyCommands();
     partial void OnHasValidDocumentChanged(bool value) => NotifyCommands();
     partial void OnHasTemplateErrorsChanged(bool value) => NotifyCommands();
+
+    partial void OnIsViewportPreviewEnabledChanged(bool value)
+    {
+        if (_suppressSideEffects)
+        {
+            return;
+        }
+
+        if (value)
+        {
+            ScheduleRecompute(immediate: true);
+        }
+        else
+        {
+            ResetViewportPreviewInfo();
+            _ = ClearViewportPreviewSafeAsync();
+        }
+    }
+
+    public void OnWindowHidden()
+    {
+        _isWindowVisible = false;
+        _ = ClearViewportPreviewSafeAsync();
+    }
+
+    public void OnWindowShown()
+    {
+        _isWindowVisible = true;
+    }
 
     /// <summary>Команда «Обновить»: перечитывает активную категорию из Revit.</summary>
     [RelayCommand]
@@ -604,6 +646,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         HasLastApplySummary = false;
         HasLastApplyWarningsOrSkips = false;
         SummaryButtonText = "Сводка";
+        ResetViewportPreviewInfo();
+        _ = ClearViewportPreviewSafeAsync();
         NotifyCommands();
     }
 
@@ -658,8 +702,10 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         var conflictMode = SelectedConflictMode.Mode;
         double tolerance = ParseToleranceOrDefault(RowToleranceText, 500.0);
         int startNumber = ParseStartNumberOrDefault(StartNumberText, 1);
+        bool previewActive = IsViewportPreviewEnabled && _isWindowVisible && HasValidDocument;
+        var docForPreview = _currentDocument;
 
-        var (computation, rowVms) = await Task.Run(() =>
+        var (computation, rowVms, previewScene) = await Task.Run(() =>
         {
             ct.ThrowIfCancellationRequested();
             var calc = _appService.ComputePlan(
@@ -679,7 +725,12 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                 rows.Add(new ElementRowViewModel(calc.Plan.Items[i]));
             }
 
-            return (calc, rows);
+            ct.ThrowIfCancellationRequested();
+            ViewportPreviewScene? scene = previewActive && docForPreview is not null
+                ? _appService.BuildViewportPreview(calc.Plan, tolerance)
+                : null;
+
+            return (calc, rows, scene);
         }, ct);
 
         if (ct.IsCancellationRequested)
@@ -708,6 +759,23 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         else
         {
             ScopeDescription = $"Охват: видимые в таблице ({computation.VisibleCount} из {allElements.Count})";
+        }
+
+        if (IsViewportPreviewEnabled && _isWindowVisible && _currentDocument is not null && previewScene is not null)
+        {
+            IsViewportPreviewSimplified = previewScene.IsSimplified;
+            ViewportPreviewHint = previewScene.IsEmpty
+                ? "Сетка: нет элементов с координатами"
+                : previewScene.IsSimplified
+                    ? (previewScene.SimplificationNote ?? $"Сетка: упрощено ({previewScene.TotalSegments} сегм.)")
+                    : $"Сетка: {previewScene.Layers.Count} ур., {previewScene.TotalSegments} сегм.";
+            HasViewportPreviewInfo = true;
+            _ = UpdateViewportPreviewSafeAsync(_currentDocument, previewScene);
+        }
+        else
+        {
+            ResetViewportPreviewInfo();
+            _ = ClearViewportPreviewSafeAsync();
         }
 
         NotifyCommands();
@@ -861,9 +929,43 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         }
     }
 
+    private void ResetViewportPreviewInfo()
+    {
+        ViewportPreviewHint = string.Empty;
+        HasViewportPreviewInfo = false;
+        IsViewportPreviewSimplified = false;
+    }
+
+    private async Task UpdateViewportPreviewSafeAsync(DocumentIdentity document, ViewportPreviewScene scene)
+    {
+        try
+        {
+            await _appService.UpdateViewportPreviewAsync(document, scene);
+        }
+        catch
+        {
+            // Ошибки обновления вьюпорта не должны ломать UI-поток.
+        }
+    }
+
+    private async Task ClearViewportPreviewSafeAsync()
+    {
+        try
+        {
+            await _appService.ClearViewportPreviewAsync();
+        }
+        catch
+        {
+            // Ошибки очистки вьюпорта не должны ломать UI-поток.
+        }
+    }
+
     /// <summary>Отписывается от событий документов и отменяет незавершенные загрузки/пересчеты.</summary>
     public void Dispose()
     {
+        _isWindowVisible = false;
+        _ = ClearViewportPreviewSafeAsync();
+
         _eventsSource.ActiveDocumentChanged -= OnActiveDocumentChanged;
         _eventsSource.DocumentClosing -= OnDocumentClosing;
         _eventsSource.SelectionChanged -= OnSelectionChanged;

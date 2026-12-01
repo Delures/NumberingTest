@@ -34,24 +34,7 @@ public sealed class RowClusterSpatialSorter : ISpatialSorter
         }
 
         double tolerance = Math.Max(0.0, rowToleranceMm);
-        var positioned = new List<ElementSnapshot>(elements.Count);
-        var unpositioned = new List<ElementSnapshot>();
-
-        for (int i = 0; i < elements.Count; i++)
-        {
-            var element = elements[i];
-            if (element.HasPosition)
-            {
-                positioned.Add(element);
-            }
-            else
-            {
-                unpositioned.Add(element);
-            }
-        }
-
-        positioned.Sort(CompareTopToBottom);
-        unpositioned.Sort((a, b) => a.Id.CompareTo(b.Id));
+        SplitAndSort(elements, out var positioned, out var unpositioned);
 
         var result = new List<ElementSnapshot>(elements.Count);
         if (positioned.Count > 0)
@@ -82,6 +65,91 @@ public sealed class RowClusterSpatialSorter : ISpatialSorter
 
         result.AddRange(unpositioned);
         return result;
+    }
+
+    public SpatialLevelClustering ClusterWithinLevel(
+        IReadOnlyList<ElementSnapshot> elements,
+        double rowToleranceMm)
+    {
+        if (elements.Count == 0)
+        {
+            return new SpatialLevelClustering(
+                Array.Empty<SpatialRowCluster>(),
+                Array.Empty<ElementSnapshot>());
+        }
+
+        double tolerance = Math.Max(0.0, rowToleranceMm);
+        SplitAndSort(elements, out var positioned, out var unpositioned);
+
+        if (positioned.Count == 0)
+        {
+            return new SpatialLevelClustering(
+                Array.Empty<SpatialRowCluster>(),
+                unpositioned);
+        }
+
+        var rows = new List<SpatialRowCluster>();
+        var currentRow = new List<ElementSnapshot> { positioned[0] };
+        double rowAnchorY = positioned[0].Position!.Value.Y;
+        int rowIndex = 0;
+
+        for (int i = 1; i < positioned.Count; i++)
+        {
+            var item = positioned[i];
+            double y = item.Position!.Value.Y;
+
+            if (rowAnchorY - y <= tolerance)
+            {
+                currentRow.Add(item);
+            }
+            else
+            {
+                currentRow.Sort(CompareLeftToRight);
+                rows.Add(new SpatialRowCluster(
+                    rowIndex++,
+                    rowAnchorY,
+                    rowAnchorY - tolerance,
+                    currentRow.ToArray()));
+
+                currentRow.Clear();
+                currentRow.Add(item);
+                rowAnchorY = y;
+            }
+        }
+
+        currentRow.Sort(CompareLeftToRight);
+        rows.Add(new SpatialRowCluster(
+            rowIndex,
+            rowAnchorY,
+            rowAnchorY - tolerance,
+            currentRow.ToArray()));
+
+        return new SpatialLevelClustering(rows, unpositioned);
+    }
+
+    private static void SplitAndSort(
+        IReadOnlyList<ElementSnapshot> elements,
+        out List<ElementSnapshot> positioned,
+        out List<ElementSnapshot> unpositioned)
+    {
+        positioned = new List<ElementSnapshot>(elements.Count);
+        unpositioned = new List<ElementSnapshot>();
+
+        for (int i = 0; i < elements.Count; i++)
+        {
+            var element = elements[i];
+            if (element.HasPosition)
+            {
+                positioned.Add(element);
+            }
+            else
+            {
+                unpositioned.Add(element);
+            }
+        }
+
+        positioned.Sort(CompareTopToBottom);
+        unpositioned.Sort((a, b) => a.Id.CompareTo(b.Id));
     }
 
     /// <summary>Финализирует полосу: сортирует слева направо и переносит в результат.</summary>

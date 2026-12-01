@@ -41,6 +41,7 @@ public partial class MainWindow : Window
     /// </summary>
     public void RefreshOnActivate()
     {
+        _viewModel.OnWindowShown();
         if (_isLoadedOnce)
         {
             _ = _viewModel.ReloadActiveCategoryAsync();
@@ -71,6 +72,7 @@ public partial class MainWindow : Window
         if (!AllowClose)
         {
             e.Cancel = true;
+            _viewModel.OnWindowHidden();
             Hide();
             return;
         }

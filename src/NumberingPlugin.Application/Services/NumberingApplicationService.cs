@@ -17,6 +17,8 @@ public sealed class NumberingApplicationService
     private readonly ISettingsRepository _settingsRepository;
     private readonly ITemplateParser _templateParser;
     private readonly INumberingPlanner _numberingPlanner;
+    private readonly IViewportPreviewBuilder _viewportPreviewBuilder;
+    private readonly IViewportPreviewService _viewportPreviewService;
     private readonly IAppLogger _logger;
 
     /// <summary>Создает сервис со всеми портовыми зависимостями (инжектируются composition root'ом).</summary>
@@ -26,6 +28,8 @@ public sealed class NumberingApplicationService
         ISettingsRepository settingsRepository,
         ITemplateParser templateParser,
         INumberingPlanner numberingPlanner,
+        IViewportPreviewBuilder viewportPreviewBuilder,
+        IViewportPreviewService viewportPreviewService,
         IAppLogger logger)
     {
         _categoryRegistry = categoryRegistry;
@@ -33,6 +37,8 @@ public sealed class NumberingApplicationService
         _settingsRepository = settingsRepository;
         _templateParser = templateParser;
         _numberingPlanner = numberingPlanner;
+        _viewportPreviewBuilder = viewportPreviewBuilder;
+        _viewportPreviewService = viewportPreviewService;
         _logger = logger;
     }
 
@@ -227,4 +233,25 @@ public sealed class NumberingApplicationService
             $"Category={categoryKey}, Requested={writeItems.Count}, Updated={result.ApplyResult.UpdatedCount}, Skipped={result.ApplyResult.Skipped.Count}, Warnings={result.ApplyResult.SuppressedWarnings.Count}");
         return result;
     }
+
+    public ViewportPreviewScene BuildViewportPreview(NumberingPlan plan, double rowToleranceMm)
+    {
+        var sw = Stopwatch.StartNew();
+        var scene = _viewportPreviewBuilder.Build(plan, rowToleranceMm);
+        sw.Stop();
+        _logger.Performance(
+            "BuildViewportPreview",
+            sw.ElapsedMilliseconds,
+            $"Layers={scene.Layers.Count}, Segments={scene.TotalSegments}, Simplified={scene.IsSimplified}");
+        return scene;
+    }
+
+    public Task UpdateViewportPreviewAsync(
+        DocumentIdentity document,
+        ViewportPreviewScene scene,
+        CancellationToken ct = default) =>
+        _viewportPreviewService.UpdatePreviewAsync(document, scene, ct);
+
+    public Task ClearViewportPreviewAsync(CancellationToken ct = default) =>
+        _viewportPreviewService.ClearPreviewAsync(ct);
 }

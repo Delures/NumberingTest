@@ -22,6 +22,7 @@ internal sealed class PluginHost : IDisposable
     private readonly ServiceProvider _serviceProvider;
     private readonly RevitDocumentEventsBridge _eventsBridge;
     private readonly RevitExternalEventQueue _eventQueue;
+    private readonly RevitGridPreviewServer _gridPreviewServer;
     private MainWindow? _window;
 
     /// <summary>Единственный экземпляр хоста; null до <see cref="Start"/> и после <see cref="Stop"/>.</summary>
@@ -33,6 +34,7 @@ internal sealed class PluginHost : IDisposable
         _serviceProvider = serviceProvider;
         _eventsBridge = serviceProvider.GetRequiredService<RevitDocumentEventsBridge>();
         _eventQueue = serviceProvider.GetRequiredService<RevitExternalEventQueue>();
+        _gridPreviewServer = serviceProvider.GetRequiredService<RevitGridPreviewServer>();
     }
 
     /// <summary>
@@ -53,6 +55,7 @@ internal sealed class PluginHost : IDisposable
         services.AddSingleton<ITemplateParser, NumberingTemplateParser>();
         services.AddSingleton<ISpatialSorter, RowClusterSpatialSorter>();
         services.AddSingleton<INumberingPlanner, NumberingPlanner>();
+        services.AddSingleton<IViewportPreviewBuilder, ViewportPreviewBuilder>();
 
         // Application & Persistence
         services.AddSingleton<IAppLogger>(_ => new FileAppLogger());
@@ -66,6 +69,8 @@ internal sealed class PluginHost : IDisposable
         services.AddSingleton<RevitDocumentWriter>();
         services.AddSingleton<RevitExternalEventQueue>();
         services.AddSingleton<IRevitDocumentGateway, RevitDocumentGateway>();
+        services.AddSingleton<RevitGridPreviewServer>();
+        services.AddSingleton<IViewportPreviewService, RevitViewportPreviewService>();
         services.AddSingleton<RevitDocumentEventsBridge>();
         services.AddSingleton<IDocumentEventsSource>(sp => sp.GetRequiredService<RevitDocumentEventsBridge>());
 
@@ -76,6 +81,7 @@ internal sealed class PluginHost : IDisposable
         ServiceProvider provider = services.BuildServiceProvider();
         var host = new PluginHost(provider);
         host._eventQueue.Initialize();
+        host._gridPreviewServer.Register();
         host._eventsBridge.Attach(uiControlledApp);
         provider.GetRequiredService<IAppLogger>().Info("NumberingPlugin запущен.");
 
@@ -148,6 +154,9 @@ internal sealed class PluginHost : IDisposable
         }
 
         _eventsBridge.Detach();
+        _gridPreviewServer.Clear();
+        _gridPreviewServer.Unregister();
+        _gridPreviewServer.Dispose();
         _eventQueue.Dispose();
         _serviceProvider.Dispose();
     }

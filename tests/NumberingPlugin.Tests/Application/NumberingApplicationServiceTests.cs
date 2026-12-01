@@ -10,12 +10,15 @@ public sealed class NumberingApplicationServiceTests
     [Fact]
     public void ComputePlan_UsesImplicitSelectionScopeAndDetectsOutsideConflicts()
     {
+        var sorter = new RowClusterSpatialSorter();
         var service = new NumberingApplicationService(
             new FakeCategoryRegistry(),
             new FakeRevitDocumentGateway(),
             new InMemorySettingsRepository(),
             new NumberingTemplateParser(),
-            new NumberingPlanner(new RowClusterSpatialSorter()),
+            new NumberingPlanner(sorter),
+            new ViewportPreviewBuilder(sorter),
+            new FakeViewportPreviewService(),
             new FakeAppLogger());
 
         var allElements = new[]
@@ -43,12 +46,15 @@ public sealed class NumberingApplicationServiceTests
     [Fact]
     public void ComputePlan_ShowAllOverride_IgnoresSelectionAndAppliesSearchFilter()
     {
+        var sorter = new RowClusterSpatialSorter();
         var service = new NumberingApplicationService(
             new FakeCategoryRegistry(),
             new FakeRevitDocumentGateway(),
             new InMemorySettingsRepository(),
             new NumberingTemplateParser(),
-            new NumberingPlanner(new RowClusterSpatialSorter()),
+            new NumberingPlanner(sorter),
+            new ViewportPreviewBuilder(sorter),
+            new FakeViewportPreviewService(),
             new FakeAppLogger());
 
         var allElements = new[]

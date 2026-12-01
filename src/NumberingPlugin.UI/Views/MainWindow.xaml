@@ -61,6 +61,27 @@
             <Setter Property="Padding" Value="12,6" />
             <Setter Property="Cursor" Value="Hand" />
         </Style>
+
+        <Style x:Key="PreviewToggleButton" TargetType="ToggleButton">
+            <Setter Property="Background" Value="#FFFFFF" />
+            <Setter Property="Foreground" Value="#1E293B" />
+            <Setter Property="BorderBrush" Value="#CBD5E1" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Padding" Value="12,6" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Style.Triggers>
+                <Trigger Property="IsChecked" Value="True">
+                    <Setter Property="Background" Value="#EFF6FF" />
+                    <Setter Property="BorderBrush" Value="#2563EB" />
+                    <Setter Property="Foreground" Value="#1D4ED8" />
+                    <Setter Property="FontWeight" Value="SemiBold" />
+                </Trigger>
+                <Trigger Property="IsEnabled" Value="False">
+                    <Setter Property="Opacity" Value="0.55" />
+                    <Setter Property="Cursor" Value="Arrow" />
+                </Trigger>
+            </Style.Triggers>
+        </Style>
     </Window.Resources>
 
     <Grid Margin="14">
@@ -73,11 +94,12 @@
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <!-- 1. Шапка: документ + категория + обновить -->
+        <!-- 1. Шапка: документ + категория + сетка + обновить -->
         <Border Grid.Row="0" Style="{StaticResource CardBorder}" Margin="0,0,0,10">
             <Grid>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
@@ -100,7 +122,16 @@
                               Padding="8,5" />
                 </StackPanel>
 
-                <Button Grid.Column="2"
+                <ToggleButton Grid.Column="2"
+                              Content="Сетка на виде"
+                              IsChecked="{Binding IsViewportPreviewEnabled}"
+                              IsEnabled="{Binding HasValidDocument}"
+                              Style="{StaticResource PreviewToggleButton}"
+                              Margin="0,0,8,0"
+                              VerticalAlignment="Center"
+                              ToolTip="Предпросмотр полос рядов и порядка нумерации прямо во вьюпорте Revit (DirectContext3D, без транзакций).&#x0a;Синие полосы — границы рядов (Полоса ряда).&#x0a;Оранжевая линия со стрелками — маршрут нумерации.&#x0a;Зелёный двойной ромб — элемент №1 на уровне, красный — конфликт, янтарный — недоступен." />
+
+                <Button Grid.Column="3"
                         Content="Обновить"
                         Command="{Binding RefreshCommand}"
                         Style="{StaticResource SecondaryButton}"
@@ -370,9 +401,24 @@
                             <Run Text="Пропущено: " />
                             <Run Text="{Binding SkippedCount, Mode=OneWay}" FontWeight="Bold" Foreground="#B45309" />
                         </TextBlock>
-                        <TextBlock FontSize="12" Foreground="#64748B">
+                        <TextBlock Margin="0,0,14,0" FontSize="12" Foreground="#64748B">
                             <Run Text="Без изменений: " />
                             <Run Text="{Binding UnchangedCount, Mode=OneWay}" FontWeight="SemiBold" />
+                        </TextBlock>
+                        <TextBlock Text="{Binding ViewportPreviewHint}"
+                                   FontSize="12"
+                                   Visibility="{Binding HasViewportPreviewInfo, Converter={StaticResource BoolToVis}}">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="Foreground" Value="#1D4ED8" />
+                                    <Setter Property="FontWeight" Value="Medium" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsViewportPreviewSimplified}" Value="True">
+                                            <Setter Property="Foreground" Value="#B45309" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
                         </TextBlock>
                     </WrapPanel>
                     <TextBlock Text="{Binding StatusMessage}"

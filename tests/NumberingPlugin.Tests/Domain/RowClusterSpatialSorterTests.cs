@@ -56,6 +56,34 @@ public sealed class RowClusterSpatialSorterTests
         Assert.Equal(new long[] { 12, 45, 99 }, sorted.Select(e => e.Id).ToArray());
     }
 
+    [Fact]
+    public void ClusterWithinLevel_ReturnsRowBoundsAndUnpositionedSeparately()
+    {
+        var elements = new[]
+        {
+            new ElementSnapshot(1, "E1", 1, "Этаж 1", 0, "", new Point3D(3000, 9750, 0), false),
+            new ElementSnapshot(2, "E2", 1, "Этаж 1", 0, "", new Point3D(1000, 10000, 0), false),
+            new ElementSnapshot(3, "E3", 1, "Этаж 1", 0, "", new Point3D(500, 5000, 0), false),
+            new ElementSnapshot(4, "Unplaced", 1, "Этаж 1", 0, "", null, false)
+        };
+
+        var clustering = _sorter.ClusterWithinLevel(elements, rowToleranceMm: 500);
+
+        Assert.Equal(2, clustering.Rows.Count);
+        Assert.Equal(0, clustering.Rows[0].RowIndex);
+        Assert.Equal(10000, clustering.Rows[0].AnchorYMm);
+        Assert.Equal(9500, clustering.Rows[0].BandBottomYMm);
+        Assert.Equal(new long[] { 2, 1 }, clustering.Rows[0].Elements.Select(e => e.Id).ToArray());
+
+        Assert.Equal(1, clustering.Rows[1].RowIndex);
+        Assert.Equal(5000, clustering.Rows[1].AnchorYMm);
+        Assert.Equal(4500, clustering.Rows[1].BandBottomYMm);
+        Assert.Equal(new long[] { 3 }, clustering.Rows[1].Elements.Select(e => e.Id).ToArray());
+
+        Assert.Single(clustering.Unpositioned);
+        Assert.Equal(4L, clustering.Unpositioned[0].Id);
+    }
+
     private static ElementSnapshot CreateElem(long id, double x, double y) =>
         new(id, $"Elem-{id}", 1, "Этаж 1", 0, "", new Point3D(x, y, 0), false);
 }
