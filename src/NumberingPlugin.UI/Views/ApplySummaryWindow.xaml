@@ -1,6 +1,11 @@
 <Window x:Class="NumberingPlugin.UI.Views.ApplySummaryWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        xmlns:vm="clr-namespace:NumberingPlugin.UI.ViewModels"
+        mc:Ignorable="d"
+        d:DataContext="{d:DesignInstance Type=vm:ApplySummaryViewModel, IsDesignTimeCreatable=False}"
         Title="Итоги нумерации"
         Width="620"
         Height="440"
@@ -28,7 +33,7 @@
                            FontSize="14"
                            FontWeight="SemiBold"
                            Foreground="#0F172A" />
-                <TextBlock x:Name="StatsTextBlock"
+                <TextBlock Text="{Binding StatsText}"
                            Margin="0,6,0,0"
                            FontSize="13"
                            Foreground="#334155" />
@@ -36,8 +41,8 @@
         </Border>
 
         <TabControl Grid.Row="1">
-            <TabItem x:Name="SkippedTab" Header="Пропущенные элементы">
-                <DataGrid x:Name="SkippedGrid"
+            <TabItem Header="{Binding SkippedHeader}">
+                <DataGrid ItemsSource="{Binding Skipped}"
                           AutoGenerateColumns="False"
                           IsReadOnly="True"
                           HeadersVisibility="Column"
@@ -51,8 +56,8 @@
                 </DataGrid>
             </TabItem>
 
-            <TabItem x:Name="WarningsTab" Header="Подавленные предупреждения Revit">
-                <ListBox x:Name="WarningsList" BorderThickness="0" Padding="6" />
+            <TabItem Header="{Binding WarningsHeader}">
+                <ListBox ItemsSource="{Binding Warnings}" BorderThickness="0" Padding="6" />
             </TabItem>
         </TabControl>
 
