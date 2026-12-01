@@ -9,4 +9,5 @@ internal sealed record RevitCategoryDefinition(
     BuiltInParameter TargetParameter,
     string TargetParameterDisplayName,
     string DefaultTemplate,
-    LocationExtractionStrategy LocationStrategy);
+    LocationExtractionStrategy LocationStrategy,
+    Func<Element, bool>? ElementFilter = null);

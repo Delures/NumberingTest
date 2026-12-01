@@ -1,4 +1,5 @@
 using Autodesk.Revit.DB;
+using Autodesk.Revit.DB.Architecture;
 using NumberingPlugin.Application.Abstractions;
 using NumberingPlugin.Domain.Models;
 
@@ -43,8 +44,15 @@ internal sealed class RevitCategoryRegistry : ICategoryRegistry
             TargetParameter: BuiltInParameter.ROOM_NUMBER,
             TargetParameterDisplayName: "Номер",
             DefaultTemplate: "{Уровень}.{N:00}",
-            LocationStrategy: LocationExtractionStrategy.Point)
+            LocationStrategy: LocationExtractionStrategy.Point,
+            ElementFilter: IsPlacedAndEnclosedRoom)
     };
+
+    private static bool IsPlacedAndEnclosedRoom(Element element) =>
+        element is Room room
+        && room.Location is not null
+        && room.LevelId != ElementId.InvalidElementId
+        && room.Area > 1e-6;
 
     private static readonly IReadOnlyList<CategoryDescriptor> Descriptors = Definitions
         .Select(d => new CategoryDescriptor(d.Key, d.DisplayName, d.TargetParameterDisplayName, d.DefaultTemplate))

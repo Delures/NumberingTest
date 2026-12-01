@@ -89,6 +89,11 @@ internal sealed class RevitDocumentReader
         for (int i = 0; i < elements.Count; i++)
         {
             Element elem = elements[i];
+            if (catDef.ElementFilter is not null && !catDef.ElementFilter(elem))
+            {
+                continue;
+            }
+
             long id = elem.Id.GetIdValue();
             string name = ResolveElementName(elem, id);
 
