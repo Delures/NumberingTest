@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<RevitAddIns>
+  <AddIn Type="Application">
+    <Name>NumberingPlugin</Name>
+    <Assembly>NumberingPlugin\NumberingPlugin.Revit.dll</Assembly>
+    <FullClassName>NumberingPlugin.Revit.App</FullClassName>
+    <ClientId>A4E7B6D1-3E74-4F92-9A25-82D1F4B9E301</ClientId>
+    <VendorId>IND_TEST</VendorId>
+    <VendorDescription>Revit Element Numbering Plugin</VendorDescription>
+  </AddIn>
+</RevitAddIns>

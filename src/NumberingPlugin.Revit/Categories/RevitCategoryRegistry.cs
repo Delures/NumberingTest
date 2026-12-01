@@ -1,0 +1,73 @@
+using Autodesk.Revit.DB;
+using NumberingPlugin.Application.Abstractions;
+using NumberingPlugin.Domain.Models;
+
+namespace NumberingPlugin.Revit.Categories;
+
+/// <summary>
+/// Единый декларативный реестр поддерживаемых категорий.
+/// Для добавления новой категории достаточно добавить одну запись в массив Definitions.
+/// </summary>
+internal sealed class RevitCategoryRegistry : ICategoryRegistry
+{
+    private static readonly IReadOnlyList<RevitCategoryDefinition> Definitions = new RevitCategoryDefinition[]
+    {
+        new(
+            Key: "Walls",
+            DisplayName: "Стены",
+            BuiltInCategory: BuiltInCategory.OST_Walls,
+            TargetParameter: BuiltInParameter.ALL_MODEL_MARK,
+            TargetParameterDisplayName: "Mark",
+            DefaultTemplate: "С-{Уровень}-{N:000}",
+            LocationStrategy: LocationExtractionStrategy.CurveMidpoint),
+        new(
+            Key: "Doors",
+            DisplayName: "Двери",
+            BuiltInCategory: BuiltInCategory.OST_Doors,
+            TargetParameter: BuiltInParameter.ALL_MODEL_MARK,
+            TargetParameterDisplayName: "Mark",
+            DefaultTemplate: "Д-{Уровень}-{N:000}",
+            LocationStrategy: LocationExtractionStrategy.Point),
+        new(
+            Key: "Windows",
+            DisplayName: "Окна",
+            BuiltInCategory: BuiltInCategory.OST_Windows,
+            TargetParameter: BuiltInParameter.ALL_MODEL_MARK,
+            TargetParameterDisplayName: "Mark",
+            DefaultTemplate: "ОК-{Уровень}-{N:000}",
+            LocationStrategy: LocationExtractionStrategy.Point),
+        new(
+            Key: "Rooms",
+            DisplayName: "Помещения",
+            BuiltInCategory: BuiltInCategory.OST_Rooms,
+            TargetParameter: BuiltInParameter.ROOM_NUMBER,
+            TargetParameterDisplayName: "Номер",
+            DefaultTemplate: "{Уровень}.{N:00}",
+            LocationStrategy: LocationExtractionStrategy.Point)
+    };
+
+    private static readonly IReadOnlyList<CategoryDescriptor> Descriptors = Definitions
+        .Select(d => new CategoryDescriptor(d.Key, d.DisplayName, d.TargetParameterDisplayName, d.DefaultTemplate))
+        .ToArray();
+
+    public IReadOnlyList<CategoryDescriptor> GetAll() => Descriptors;
+
+    public CategoryDescriptor GetByKey(string key)
+    {
+        var def = GetDefinition(key);
+        return new CategoryDescriptor(def.Key, def.DisplayName, def.TargetParameterDisplayName, def.DefaultTemplate);
+    }
+
+    public RevitCategoryDefinition GetDefinition(string key)
+    {
+        for (int i = 0; i < Definitions.Count; i++)
+        {
+            if (Definitions[i].Key.Equals(key, StringComparison.OrdinalIgnoreCase))
+            {
+                return Definitions[i];
+            }
+        }
+
+        return Definitions[0];
+    }
+}
