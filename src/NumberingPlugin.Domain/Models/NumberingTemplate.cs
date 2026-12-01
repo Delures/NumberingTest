@@ -3,14 +3,6 @@ using System.Text;
 
 namespace NumberingPlugin.Domain.Models;
 
-public abstract record TemplateToken;
-
-public sealed record LiteralToken(string Text) : TemplateToken;
-
-public sealed record LevelToken : TemplateToken;
-
-public sealed record SequenceToken(int PaddingWidth) : TemplateToken;
-
 /// <summary>
 /// Разобранный шаблон нумерации.
 /// </summary>
@@ -54,8 +46,3 @@ public sealed class NumberingTemplate
         return sb.ToString();
     }
 }
-
-public sealed record TemplateValidationResult(
-    bool IsValid,
-    NumberingTemplate? Template,
-    IReadOnlyList<string> Errors);

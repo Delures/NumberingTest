@@ -25,12 +25,14 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private HashSet<long> _rawModelSelectionIds = new();
     private List<long> _selectedInCategoryIds = new();
     private NumberingPlan _currentPlan = new(Array.Empty<PlannedElementNumber>(), 0, 0, 0, 0, 0);
+    private ApplyResult? _lastApplyResult;
     private CancellationTokenSource? _recomputeCts;
     private CancellationTokenSource? _loadCts;
     private bool _suppressSideEffects;
     private bool _isInitialized;
 
     public event EventHandler<ApplyResult>? ApplyCompleted;
+    public event EventHandler<ApplyResult>? SummaryRequested;
     public event EventHandler<string>? ErrorNotification;
 
     public IReadOnlyList<CategoryDescriptor> Categories { get; }
@@ -108,6 +110,15 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     [ObservableProperty]
     private bool _isBusy;
+
+    [ObservableProperty]
+    private bool _hasLastApplySummary;
+
+    [ObservableProperty]
+    private bool _hasLastApplyWarningsOrSkips;
+
+    [ObservableProperty]
+    private string _summaryButtonText = "Сводка";
 
     public MainViewModel(
         NumberingApplicationService appService,
@@ -296,6 +307,17 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         ShowAllOverride = !ShowAllOverride;
     }
 
+    private bool CanOpenSummary() => !IsBusy && _lastApplyResult is not null;
+
+    [RelayCommand(CanExecute = nameof(CanOpenSummary))]
+    private void OpenSummary()
+    {
+        if (_lastApplyResult is not null)
+        {
+            SummaryRequested?.Invoke(this, _lastApplyResult);
+        }
+    }
+
     private bool CanApply() =>
         !IsBusy
         && HasValidDocument
@@ -334,10 +356,30 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                 await RecomputePlanNowAsync(CancellationToken.None);
             }
 
-            StatusMessage =
-                $"Готово за {result.ApplyResult.ElapsedMs} мс: обновлено {result.ApplyResult.UpdatedCount}, пропущено {result.ApplyResult.Skipped.Count}.";
+            ApplyResult applyRes = result.ApplyResult;
+            _lastApplyResult = applyRes;
+            HasLastApplySummary = true;
+            HasLastApplyWarningsOrSkips = applyRes.Skipped.Count > 0 || applyRes.SuppressedWarnings.Count > 0;
 
-            ApplyCompleted?.Invoke(this, result.ApplyResult);
+            if (applyRes.Skipped.Count > 0)
+            {
+                SummaryButtonText = $"Сводка (пропущ.: {applyRes.Skipped.Count})";
+                StatusMessage =
+                    $"Готово за {applyRes.ElapsedMs} мс: обновлено {applyRes.UpdatedCount}, пропущено {applyRes.Skipped.Count}, предупреждений: {applyRes.SuppressedWarnings.Count}.";
+                ApplyCompleted?.Invoke(this, applyRes);
+            }
+            else if (applyRes.SuppressedWarnings.Count > 0)
+            {
+                SummaryButtonText = $"Сводка (предупр.: {applyRes.SuppressedWarnings.Count})";
+                StatusMessage =
+                    $"Готово за {applyRes.ElapsedMs} мс: обновлено {applyRes.UpdatedCount} эл., подавлено предупреждений Revit: {applyRes.SuppressedWarnings.Count}.";
+            }
+            else
+            {
+                SummaryButtonText = "Сводка";
+                StatusMessage =
+                    $"Готово за {applyRes.ElapsedMs} мс: обновлено {applyRes.UpdatedCount} эл., пропусков и предупреждений нет.";
+            }
         }
         catch (Exception ex)
         {
@@ -464,6 +506,10 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         HasSelectedInModel = false;
         IsSelectionScopeActive = false;
         ScopeDescription = "Нет доступных элементов";
+        _lastApplyResult = null;
+        HasLastApplySummary = false;
+        HasLastApplyWarningsOrSkips = false;
+        SummaryButtonText = "Сводка";
         NotifyCommands();
     }
 
@@ -616,6 +662,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private void NotifyCommands()
     {
         ApplyCommand.NotifyCanExecuteChanged();
+        OpenSummaryCommand.NotifyCanExecuteChanged();
     }
 
     private void OnActiveDocumentChanged(object? sender, DocumentStatus status)

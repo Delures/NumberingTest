@@ -4,48 +4,6 @@ using NumberingPlugin.Domain.Models;
 
 namespace NumberingPlugin.Tests.Fakes;
 
-internal sealed class FakeAppLogger : IAppLogger
-{
-    public List<string> Errors { get; } = new();
-    public List<string> PerfLogs { get; } = new();
-
-    public void Info(string message) { }
-    public void Warning(string message) { }
-    public void Error(string message, Exception? exception = null) => Errors.Add(message);
-    public void Performance(string operationName, long elapsedMs, string? details = null) =>
-        PerfLogs.Add($"{operationName}: {elapsedMs}ms ({details})");
-}
-
-internal sealed class FakeCategoryRegistry : ICategoryRegistry
-{
-    private static readonly IReadOnlyList<CategoryDescriptor> Categories = new[]
-    {
-        new CategoryDescriptor("Walls", "Стены", "Mark", "С-{Уровень}-{N:000}"),
-        new CategoryDescriptor("Doors", "Двери", "Mark", "Д-{Уровень}-{N:000}"),
-        new CategoryDescriptor("Windows", "Окна", "Mark", "ОК-{Уровень}-{N:000}"),
-        new CategoryDescriptor("Rooms", "Помещения", "Номер", "{Уровень}.{N:00}")
-    };
-
-    public IReadOnlyList<CategoryDescriptor> GetAll() => Categories;
-
-    public CategoryDescriptor GetByKey(string key) =>
-        Categories.FirstOrDefault(c => c.Key.Equals(key, StringComparison.OrdinalIgnoreCase)) ?? Categories[0];
-}
-
-internal sealed class InMemorySettingsRepository : ISettingsRepository
-{
-    public PluginSettings Current { get; set; } = new();
-    public int SaveCount { get; private set; }
-
-    public PluginSettings Load() => Current.Clone();
-
-    public void Save(PluginSettings settings)
-    {
-        Current = settings.Clone();
-        SaveCount++;
-    }
-}
-
 internal sealed class FakeRevitDocumentGateway : IRevitDocumentGateway
 {
     public DocumentStatus Status { get; set; } = new(
@@ -140,15 +98,4 @@ internal sealed class FakeRevitDocumentGateway : IRevitDocumentGateway
         var reloaded = LoadCategoryAsync(request.CategoryKey, ct).Result;
         return Task.FromResult(new ApplyWithReloadResult(applyResult, reloaded));
     }
-}
-
-internal sealed class FakeDocumentEventsSource : IDocumentEventsSource
-{
-    public event EventHandler<DocumentStatus>? ActiveDocumentChanged;
-    public event EventHandler<DocumentIdentity>? DocumentClosing;
-    public event EventHandler<IReadOnlyCollection<long>>? SelectionChanged;
-
-    public void RaiseActiveDocumentChanged(DocumentStatus status) => ActiveDocumentChanged?.Invoke(this, status);
-    public void RaiseDocumentClosing(DocumentIdentity doc) => DocumentClosing?.Invoke(this, doc);
-    public void RaiseSelectionChanged(IReadOnlyCollection<long> ids) => SelectionChanged?.Invoke(this, ids);
 }

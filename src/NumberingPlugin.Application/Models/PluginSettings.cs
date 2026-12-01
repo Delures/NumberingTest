@@ -32,8 +32,3 @@ public sealed class PluginSettings
         return copy;
     }
 }
-
-public sealed class CategorySettings
-{
-    public string Template { get; set; } = string.Empty;
-}

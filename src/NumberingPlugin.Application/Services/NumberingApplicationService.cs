@@ -186,11 +186,3 @@ public sealed class NumberingApplicationService
         return result;
     }
 }
-
-public sealed record PlanComputationResult(
-    TemplateValidationResult TemplateValidation,
-    NumberingPlan Plan,
-    bool IsSelectionScopeActive,
-    int BaseScopeCount,
-    int VisibleCount,
-    long ComputeElapsedMs);

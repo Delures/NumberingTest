@@ -99,20 +99,64 @@ public sealed class MainViewModelTests
     }
 
     [Fact]
-    public async Task ApplyCommand_WritesValuesReloadsActualStateAndRaisesSummary()
+    public async Task ApplyCommand_CleanApply_DoesNotAutoOpenModalAndEnablesFooterSummaryButton()
     {
         var (vm, gateway, _, _) = CreateSut();
         await vm.InitializeAsync();
 
-        ApplyResult? summary = null;
-        vm.ApplyCompleted += (_, res) => summary = res;
+        ApplyResult? autoOpened = null;
+        ApplyResult? manualOpened = null;
+        vm.ApplyCompleted += (_, res) => autoOpened = res;
+        vm.SummaryRequested += (_, res) => manualOpened = res;
 
         await vm.ApplyCommand.ExecuteAsync(null);
 
-        Assert.NotNull(summary);
-        Assert.True(summary!.Succeeded);
+        Assert.Null(autoOpened);
+        Assert.True(vm.HasLastApplySummary);
+        Assert.False(vm.HasLastApplyWarningsOrSkips);
+        Assert.Equal("Сводка", vm.SummaryButtonText);
         Assert.NotNull(gateway.LastApplyRequest);
-        Assert.Equal(2, summary.UpdatedCount); // 3-й элемент уже имел "Д-Эт2-001"
         Assert.All(vm.Rows, r => Assert.Equal(r.NewValue, r.CurrentValue));
+
+        Assert.True(vm.OpenSummaryCommand.CanExecute(null));
+        vm.OpenSummaryCommand.Execute(null);
+        Assert.NotNull(manualOpened);
+        Assert.Equal(2, manualOpened!.UpdatedCount);
+    }
+
+    [Fact]
+    public async Task ApplyCommand_WithWarningsOnly_DoesNotAutoOpenModalButHighlightsSummaryButton()
+    {
+        var (vm, gateway, _, _) = CreateSut();
+        gateway.SimulatedWarnings.Add("Дублирование значения параметра Марка");
+        await vm.InitializeAsync();
+
+        ApplyResult? autoOpened = null;
+        vm.ApplyCompleted += (_, res) => autoOpened = res;
+
+        await vm.ApplyCommand.ExecuteAsync(null);
+
+        Assert.Null(autoOpened);
+        Assert.True(vm.HasLastApplySummary);
+        Assert.True(vm.HasLastApplyWarningsOrSkips);
+        Assert.Equal("Сводка (предупр.: 1)", vm.SummaryButtonText);
+    }
+
+    [Fact]
+    public async Task ApplyCommand_WithSkippedElements_AutoOpensSummaryModal()
+    {
+        var (vm, gateway, _, _) = CreateSut();
+        gateway.SimulatedApplySkips.Add(new SkippedElementInfo(1, "Дверь ДГ-1", "Занят пользователем"));
+        await vm.InitializeAsync();
+
+        ApplyResult? autoOpened = null;
+        vm.ApplyCompleted += (_, res) => autoOpened = res;
+
+        await vm.ApplyCommand.ExecuteAsync(null);
+
+        Assert.NotNull(autoOpened);
+        Assert.Single(autoOpened!.Skipped);
+        Assert.True(vm.HasLastApplyWarningsOrSkips);
+        Assert.Equal("Сводка (пропущ.: 1)", vm.SummaryButtonText);
     }
 }

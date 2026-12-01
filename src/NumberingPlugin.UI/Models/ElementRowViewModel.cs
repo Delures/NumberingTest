@@ -2,11 +2,6 @@ using NumberingPlugin.Domain.Models;
 
 namespace NumberingPlugin.UI.Models;
 
-public sealed record ConflictModeOption(
-    ConflictResolutionMode Mode,
-    string Title,
-    string Description);
-
 public sealed class ElementRowViewModel
 {
     public long ElementId { get; }

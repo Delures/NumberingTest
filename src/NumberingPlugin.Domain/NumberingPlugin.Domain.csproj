@@ -3,5 +3,7 @@
     <TargetFrameworks>net48;net8.0</TargetFrameworks>
     <RootNamespace>NumberingPlugin.Domain</RootNamespace>
     <AssemblyName>NumberingPlugin.Domain</AssemblyName>
+    <Configurations>R2021;R2022;R2023;R2024;R2025</Configurations>
+    <Platforms>AnyCPU</Platforms>
   </PropertyGroup>
 </Project>

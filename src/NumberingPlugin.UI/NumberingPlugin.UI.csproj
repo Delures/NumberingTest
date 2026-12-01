@@ -4,6 +4,8 @@
     <UseWPF>true</UseWPF>
     <RootNamespace>NumberingPlugin.UI</RootNamespace>
     <AssemblyName>NumberingPlugin.UI</AssemblyName>
+    <Configurations>R2021;R2022;R2023;R2024;R2025</Configurations>
+    <Platforms>AnyCPU</Platforms>
   </PropertyGroup>
 
   <ItemGroup>

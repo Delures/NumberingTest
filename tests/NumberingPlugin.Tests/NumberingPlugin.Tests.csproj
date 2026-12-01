@@ -6,6 +6,8 @@
     <IsTestProject>true</IsTestProject>
     <RootNamespace>NumberingPlugin.Tests</RootNamespace>
     <AssemblyName>NumberingPlugin.Tests</AssemblyName>
+    <Configurations>R2021;R2022;R2023;R2024;R2025</Configurations>
+    <Platforms>AnyCPU</Platforms>
   </PropertyGroup>
 
   <ItemGroup>

@@ -204,10 +204,12 @@
                             <ColumnDefinition Width="*" />
                         </Grid.ColumnDefinitions>
 
-                        <StackPanel Grid.Column="0">
-                            <TextBlock Text="Допуск ряда (мм)" FontSize="11" Foreground="#64748B" Margin="0,0,0,3" />
+                        <StackPanel Grid.Column="0"
+                                    ToolTip="Высота горизонтальной полосы на плане, в пределах которой элементы считаются расположенными в одном ряду и нумеруются слева направо. По умолчанию 500 мм.">
+                            <TextBlock Text="Полоса ряда (мм)" FontSize="11" Foreground="#64748B" Margin="0,0,0,3" />
                             <TextBox Text="{Binding RowToleranceText, UpdateSourceTrigger=PropertyChanged}"
-                                     Padding="6,4" />
+                                     Padding="6,4"
+                                     ToolTip="Высота горизонтальной полосы на плане, в пределах которой элементы считаются расположенными в одном ряду и нумеруются слева направо. По умолчанию 500 мм." />
                         </StackPanel>
 
                         <StackPanel Grid.Column="2">
@@ -378,11 +380,28 @@
                                TextTrimming="CharacterEllipsis" />
                 </StackPanel>
 
-                <Button Grid.Column="1"
-                        Content="Применить"
-                        Command="{Binding ApplyCommand}"
-                        Style="{StaticResource PrimaryButton}"
-                        VerticalAlignment="Center" />
+                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button Content="{Binding SummaryButtonText}"
+                            Command="{Binding OpenSummaryCommand}"
+                            Visibility="{Binding HasLastApplySummary, Converter={StaticResource BoolToVis}}"
+                            Margin="0,0,8,0">
+                        <Button.Style>
+                            <Style TargetType="Button" BasedOn="{StaticResource SecondaryButton}">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding HasLastApplyWarningsOrSkips}" Value="True">
+                                        <Setter Property="Background" Value="#FFFBEB" />
+                                        <Setter Property="BorderBrush" Value="#F59E0B" />
+                                        <Setter Property="Foreground" Value="#92400E" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Button.Style>
+                    </Button>
+
+                    <Button Content="Применить"
+                            Command="{Binding ApplyCommand}"
+                            Style="{StaticResource PrimaryButton}" />
+                </StackPanel>
             </Grid>
         </Border>
     </Grid>

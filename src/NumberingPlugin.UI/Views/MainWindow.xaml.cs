@@ -19,6 +19,7 @@ public partial class MainWindow : Window
         DataContext = _viewModel;
 
         _viewModel.ApplyCompleted += OnApplyCompleted;
+        _viewModel.SummaryRequested += OnApplyCompleted;
         _viewModel.ErrorNotification += OnErrorNotification;
         Loaded += OnWindowLoaded;
     }
@@ -54,6 +55,7 @@ public partial class MainWindow : Window
         }
 
         _viewModel.ApplyCompleted -= OnApplyCompleted;
+        _viewModel.SummaryRequested -= OnApplyCompleted;
         _viewModel.ErrorNotification -= OnErrorNotification;
         _viewModel.Dispose();
         base.OnClosing(e);

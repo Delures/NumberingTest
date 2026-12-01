@@ -1,5 +1,6 @@
 using Autodesk.Revit.DB;
 using NumberingPlugin.Domain.Models;
+using NumberingPlugin.Domain.Services;
 using NumberingPlugin.Revit.Categories;
 
 namespace NumberingPlugin.Revit.Services;
@@ -16,8 +17,19 @@ internal static class RevitElementLocationExtractor
             return null;
         }
 
+        if (strategy == LocationExtractionStrategy.CurveTopLeft)
+        {
+            Point3D? topLeft = TryGetCurveTopLeftMm(element);
+            if (topLeft.HasValue)
+            {
+                return topLeft;
+            }
+        }
+
         XYZ? xyz = strategy switch
         {
+            LocationExtractionStrategy.CurveTopLeft => TryGetLocationPoint(element)
+                                                       ?? TryGetBoundingBoxCenter(element),
             LocationExtractionStrategy.CurveMidpoint => TryGetCurveMidpoint(element)
                                                         ?? TryGetLocationPoint(element)
                                                         ?? TryGetBoundingBoxCenter(element),
@@ -34,11 +46,54 @@ internal static class RevitElementLocationExtractor
             return null;
         }
 
-        return new Point3D(
-            xyz.X * FeetToMillimeters,
-            xyz.Y * FeetToMillimeters,
-            xyz.Z * FeetToMillimeters);
+        return ToPoint3DMm(xyz);
     }
+
+    private static Point3D? TryGetCurveTopLeftMm(Element element)
+    {
+        if (element.Location is not LocationCurve lc || lc.Curve is null)
+        {
+            return null;
+        }
+
+        Curve curve = lc.Curve;
+        if (!curve.IsBound)
+        {
+            XYZ start = curve.GetEndPoint(0);
+            return IsValidXyz(start) ? ToPoint3DMm(start) : null;
+        }
+
+        if (curve is Line)
+        {
+            var endpoints = new List<Point3D>(2);
+            XYZ p0 = curve.GetEndPoint(0);
+            XYZ p1 = curve.GetEndPoint(1);
+            if (IsValidXyz(p0))
+            {
+                endpoints.Add(ToPoint3DMm(p0));
+            }
+            if (IsValidXyz(p1))
+            {
+                endpoints.Add(ToPoint3DMm(p1));
+            }
+            return SpatialPointSelector.SelectTopLeft(endpoints);
+        }
+
+        IList<XYZ> tessellated = curve.Tessellate();
+        var points = new List<Point3D>(tessellated.Count);
+        for (int i = 0; i < tessellated.Count; i++)
+        {
+            if (IsValidXyz(tessellated[i]))
+            {
+                points.Add(ToPoint3DMm(tessellated[i]));
+            }
+        }
+
+        return SpatialPointSelector.SelectTopLeft(points);
+    }
+
+    private static Point3D ToPoint3DMm(XYZ xyz) =>
+        new(xyz.X * FeetToMillimeters, xyz.Y * FeetToMillimeters, xyz.Z * FeetToMillimeters);
 
     private static XYZ? TryGetLocationPoint(Element element)
     {
