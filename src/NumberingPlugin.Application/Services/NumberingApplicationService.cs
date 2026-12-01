@@ -234,6 +234,13 @@ public sealed class NumberingApplicationService
         return result;
     }
 
+    /// <summary>
+    /// Строит 2D-сцену предпросмотра полос рядов, маршрута нумерации и маркеров для текущего плана
+    /// и фиксирует [PERF]-замер построения. Вычисления не зависят от Revit API и безопасны в фоновом потоке.
+    /// </summary>
+    /// <param name="plan">Рассчитанный план нумерации.</param>
+    /// <param name="rowToleranceMm">Высота полосы ряда в миллиметрах.</param>
+    /// <returns>Готовая сцена предпросмотра с учетом бюджета сегментов.</returns>
     public ViewportPreviewScene BuildViewportPreview(NumberingPlan plan, double rowToleranceMm)
     {
         var sw = Stopwatch.StartNew();
@@ -246,12 +253,18 @@ public sealed class NumberingApplicationService
         return scene;
     }
 
+    /// <summary>Передает сцену предпросмотра в порт вьюпорта и запрашивает перерисовку видов.</summary>
+    /// <param name="document">Документ, для которого построена сцена.</param>
+    /// <param name="scene">Сцена предпросмотра.</param>
+    /// <param name="ct">Токен отмены операции.</param>
     public Task UpdateViewportPreviewAsync(
         DocumentIdentity document,
         ViewportPreviewScene scene,
         CancellationToken ct = default) =>
         _viewportPreviewService.UpdatePreviewAsync(document, scene, ct);
 
+    /// <summary>Сбрасывает предпросмотр во вьюпорте (при отключении сетки, скрытии окна или закрытии документа).</summary>
+    /// <param name="ct">Токен отмены операции.</param>
     public Task ClearViewportPreviewAsync(CancellationToken ct = default) =>
         _viewportPreviewService.ClearPreviewAsync(ct);
 }

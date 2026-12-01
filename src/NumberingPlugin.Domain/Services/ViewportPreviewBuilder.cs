@@ -6,8 +6,19 @@ namespace NumberingPlugin.Domain.Services;
 /// Строит детерминированную сцену предпросмотра полос рядов, маршрута нумерации
 /// и маркеров элементов с прогрессивным упрощением под заданный бюджет сегментов.
 /// </summary>
+/// <remarks>
+/// Чтобы предпросмотр оставался отзывчивым на больших моделях и гарантированно помещался в 16-битный
+/// <c>IndexBuffer</c> DirectContext3D, при превышении бюджета <c>maxTotalSegments</c> последовательно
+/// отключаются тяжелые детали в 5 ступеней:
+/// 1) Full — полосы, маршрут, стрелки и ромбы (двойной ромб на #1);
+/// 2) CompactMarkers — полосы, маршрут и кресты вместо ромбов и стрелок;
+/// 3) BandsAndPath — полосы и маршрут без маркеров;
+/// 4) BandsOnly — только полосы рядов;
+/// 5) TruncatedBands — только верхние линии полос до исчерпания бюджета.
+/// </remarks>
 public sealed class ViewportPreviewBuilder : IViewportPreviewBuilder
 {
+    /// <summary>Бюджет сегментов по умолчанию (до 24 000 вершин — с большим запасом под 65 535 лимит 16-битного буфера).</summary>
     public const int DefaultMaxTotalSegments = 12_000;
 
     private const double MinBandPaddingMm = 300.0;
@@ -21,11 +32,19 @@ public sealed class ViewportPreviewBuilder : IViewportPreviewBuilder
 
     private readonly ISpatialSorter _spatialSorter;
 
+    /// <summary>Создает построитель, использующий тот же <see cref="ISpatialSorter"/>, что и планировщик нумерации.</summary>
     public ViewportPreviewBuilder(ISpatialSorter spatialSorter)
     {
         _spatialSorter = spatialSorter;
     }
 
+    /// <summary>
+    /// Строит 2D-сцену предпросмотра по уровням с автоматическим подбором уровня детализации под <paramref name="maxTotalSegments"/>.
+    /// </summary>
+    /// <param name="plan">План нумерации (учитываются только элементы с координатами).</param>
+    /// <param name="rowToleranceMm">Высота полосы ряда в миллиметрах.</param>
+    /// <param name="maxTotalSegments">Верхний предел числа отрезков в итоговой сцене (минимум 1).</param>
+    /// <returns>Готовая сцена предпросмотра или <see cref="ViewportPreviewScene.Empty"/>.</returns>
     public ViewportPreviewScene Build(
         NumberingPlan plan,
         double rowToleranceMm,
@@ -123,6 +142,7 @@ public sealed class ViewportPreviewBuilder : IViewportPreviewBuilder
             simplificationNote);
     }
 
+    /// <summary>Группирует позиционированные элементы плана по уровням с сохранением порядка уровней из <see cref="NumberingPlan"/>.</summary>
     private static List<LevelBucket> GroupPositionedByLevel(IReadOnlyList<PlannedElementNumber> items)
     {
         var map = new Dictionary<LevelKey, LevelBucket>();
@@ -151,6 +171,7 @@ public sealed class ViewportPreviewBuilder : IViewportPreviewBuilder
         return ordered;
     }
 
+    /// <summary>Вычисляет габариты слоя уровня, отступы полос, отметку и количество сегментов маршрута/стрелок.</summary>
     private static PreparedLevelData PrepareLevel(
         LevelBucket bucket,
         SpatialLevelClustering clustering,
@@ -242,6 +263,7 @@ public sealed class ViewportPreviewBuilder : IViewportPreviewBuilder
             arrowCount);
     }
 
+    /// <summary>Выбирает максимальный уровень детализации, суммарно укладывающийся в <paramref name="budget"/>.</summary>
     private static DetailLevel SelectDetailLevel(
         int budget,
         int bandSegments,
@@ -283,6 +305,7 @@ public sealed class ViewportPreviewBuilder : IViewportPreviewBuilder
         return DetailLevel.TruncatedBands;
     }
 
+    /// <summary>Генерирует 2D-отрезки одного уровня в соответствии с выбранным <see cref="DetailLevel"/> и остатком бюджета.</summary>
     private static LevelPreviewLayer EmitLayer(
         PreparedLevelData level,
         DetailLevel detailLevel,
@@ -338,6 +361,7 @@ public sealed class ViewportPreviewBuilder : IViewportPreviewBuilder
             segments);
     }
 
+    /// <summary>Добавляет горизонтальные полосы рядов (полный прямоугольник при допуске больше 0 или только верхнюю линию при 0).</summary>
     private static void EmitBands(PreparedLevelData level, double tolerance, List<PreviewSegment2D> segments)
     {
         bool drawBox = tolerance > 1e-3;
@@ -377,6 +401,7 @@ public sealed class ViewportPreviewBuilder : IViewportPreviewBuilder
         }
     }
 
+    /// <summary>Добавляет ломаную маршрута нумерации между соседними элементами и (при <paramref name="withArrows"/>) стрелки направления.</summary>
     private static void EmitOrderPath(PreparedLevelData level, bool withArrows, List<PreviewSegment2D> segments)
     {
         var ordered = level.OrderedElements;
@@ -433,6 +458,7 @@ public sealed class ViewportPreviewBuilder : IViewportPreviewBuilder
         }
     }
 
+    /// <summary>Добавляет ромбовидные маркеры элементов (для первого элемента уровня добавляется внешний контур #1).</summary>
     private static void EmitDiamondMarkers(PreparedLevelData level, List<PreviewSegment2D> segments)
     {
         var ordered = level.OrderedElements;
@@ -453,6 +479,7 @@ public sealed class ViewportPreviewBuilder : IViewportPreviewBuilder
         }
     }
 
+    /// <summary>Добавляет компактные крестообразные маркеры (2 отрезка на элемент вместо 4 при первом уровне упрощения).</summary>
     private static void EmitCrossMarkers(PreparedLevelData level, List<PreviewSegment2D> segments)
     {
         var ordered = level.OrderedElements;
@@ -468,6 +495,7 @@ public sealed class ViewportPreviewBuilder : IViewportPreviewBuilder
         }
     }
 
+    /// <summary>Добавляет 4 ребра ромба с центром (<paramref name="cx"/>, <paramref name="cy"/>) и полудиагональю <paramref name="r"/>.</summary>
     private static void AddDiamond(
         List<PreviewSegment2D> segments,
         double cx,
@@ -481,6 +509,7 @@ public sealed class ViewportPreviewBuilder : IViewportPreviewBuilder
         segments.Add(new PreviewSegment2D(cx - r, cy, cx, cy + r, kind));
     }
 
+    /// <summary>Определяет тип маркера по статусу элемента в плане нумерации и признаку стартового элемента уровня.</summary>
     private static PreviewLineKind ResolveMarkerKind(PlannedElementStatus status, bool isStart)
     {
         return status switch
@@ -491,6 +520,7 @@ public sealed class ViewportPreviewBuilder : IViewportPreviewBuilder
         };
     }
 
+    /// <summary>Локальный Clamp для совместимости с .NET Framework 4.8 (где нет Math.Clamp).</summary>
     private static double Clamp(double value, double min, double max)
     {
         if (value < min) return min;
@@ -498,6 +528,7 @@ public sealed class ViewportPreviewBuilder : IViewportPreviewBuilder
         return value;
     }
 
+    /// <summary>Ступени прогрессивного упрощения сцены при нехватке бюджета сегментов.</summary>
     private enum DetailLevel
     {
         Full = 0,
@@ -507,8 +538,10 @@ public sealed class ViewportPreviewBuilder : IViewportPreviewBuilder
         TruncatedBands = 4
     }
 
+    /// <summary>Ключ группировки элементов по уровню, совпадающий с правилом группировки в <see cref="NumberingPlanner"/>.</summary>
     private readonly record struct LevelKey(bool HasLevel, long? LevelId, string DisplayName);
 
+    /// <summary>Временный контейнер позиционированных элементов одного уровня до запуска кластеризации.</summary>
     private sealed class LevelBucket
     {
         public long? LevelId { get; }
@@ -531,11 +564,13 @@ public sealed class ViewportPreviewBuilder : IViewportPreviewBuilder
         }
     }
 
+    /// <summary>Позиционированный элемент в окончательном порядке нумерации с индексом своего ряда.</summary>
     private readonly record struct OrderedElementEntry(
         PlannedElementNumber Planned,
         int RowIndex,
         Point3D Position);
 
+    /// <summary>Предварительно вычисленные данные уровня для оценки бюджета и генерации 2D-отрезков.</summary>
     private sealed record PreparedLevelData(
         long? LevelId,
         string LevelName,

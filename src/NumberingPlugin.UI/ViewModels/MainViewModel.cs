@@ -166,15 +166,19 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     [ObservableProperty]
     private string _summaryButtonText = "Сводка";
 
+    /// <summary>true — включен предпросмотр полос рядов и порядка нумерации во вьюпорте Revit (кнопка «Сетка на виде»).</summary>
     [ObservableProperty]
     private bool _isViewportPreviewEnabled;
 
+    /// <summary>Текстовая подсказка в подвале о состоянии сетки (число уровней/сегментов или причина упрощения).</summary>
     [ObservableProperty]
     private string _viewportPreviewHint = string.Empty;
 
+    /// <summary>true — в подвале нужно отображать строку состояния предпросмотра сетки.</summary>
     [ObservableProperty]
     private bool _hasViewportPreviewInfo;
 
+    /// <summary>true — сцена предпросмотра была автоматически упрощена из-за превышения бюджета сегментов.</summary>
     [ObservableProperty]
     private bool _isViewportPreviewSimplified;
 
@@ -355,6 +359,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     partial void OnHasValidDocumentChanged(bool value) => NotifyCommands();
     partial void OnHasTemplateErrorsChanged(bool value) => NotifyCommands();
 
+    /// <summary>При переключении «Сетка на виде» немедленно пересчитывает сцену или очищает графику во вьюпорте.</summary>
     partial void OnIsViewportPreviewEnabledChanged(bool value)
     {
         if (_suppressSideEffects)
@@ -373,12 +378,14 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         }
     }
 
+    /// <summary>Уведомляет ViewModel о скрытии немодального окна и очищает временный предпросмотр во вьюпорте.</summary>
     public void OnWindowHidden()
     {
         _isWindowVisible = false;
         _ = ClearViewportPreviewSafeAsync();
     }
 
+    /// <summary>Восстанавливает признак видимости окна при повторной активации (после <see cref="OnWindowHidden"/>).</summary>
     public void OnWindowShown()
     {
         _isWindowVisible = true;
@@ -625,7 +632,10 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         HasDocumentWarning = !string.IsNullOrWhiteSpace(DocumentWarning);
     }
 
-    /// <summary>Полный сброс кешированного состояния модели: снапшоты, план, строки, счетчики, сводка (документ закрыт или не поддерживается).</summary>
+    /// <summary>
+    /// Полный сброс кешированного состояния модели: снапшоты, план, строки, счетчики, сводка
+    /// и предпросмотр сетки во вьюпорте (документ закрыт или не поддерживается).
+    /// </summary>
     private void ClearData()
     {
         _allElements = Array.Empty<ElementSnapshot>();
@@ -687,10 +697,10 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     }
 
     /// <summary>
-    /// Пересчитывает план вне UI-потока (Task.Run): снимает слепок всех входных параметров,
-    /// вызывает ComputePlan и строит строки таблицы. Результат публикуется только если токен
-    /// не отменен: строки заменяются пакетно, обновляются счетчики и описание охвата
-    /// («выбрано в модели» / «видимые в таблице» / то же с пометкой о сброшенном выделении).
+    /// Пересчитывает план и (при включенной сетке и видимом окне) сцену предпросмотра вне UI-потока (Task.Run):
+    /// снимает слепок всех входных параметров, вызывает ComputePlan/BuildViewportPreview и строит строки таблицы.
+    /// Результат публикуется только если токен не отменен: строки заменяются пакетно, обновляются счетчики,
+    /// описание охвата и графика предпросмотра во вьюпорте.
     /// </summary>
     private async Task RecomputePlanNowAsync(CancellationToken ct)
     {
@@ -929,6 +939,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         }
     }
 
+    /// <summary>Сбрасывает поля статуса предпросмотра сетки в подвале окна.</summary>
     private void ResetViewportPreviewInfo()
     {
         ViewportPreviewHint = string.Empty;
@@ -936,6 +947,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         IsViewportPreviewSimplified = false;
     }
 
+    /// <summary>Безопасно передает сцену предпросмотра в CAD-адаптер без проброса исключений в UI-поток.</summary>
     private async Task UpdateViewportPreviewSafeAsync(DocumentIdentity document, ViewportPreviewScene scene)
     {
         try
@@ -948,6 +960,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         }
     }
 
+    /// <summary>Безопасно очищает предпросмотр во вьюпорте без проброса исключений в UI-поток.</summary>
     private async Task ClearViewportPreviewSafeAsync()
     {
         try
@@ -960,7 +973,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         }
     }
 
-    /// <summary>Отписывается от событий документов и отменяет незавершенные загрузки/пересчеты.</summary>
+    /// <summary>Очищает предпросмотр во вьюпорте, отписывается от событий документов и отменяет незавершенные загрузки/пересчеты.</summary>
     public void Dispose()
     {
         _isWindowVisible = false;

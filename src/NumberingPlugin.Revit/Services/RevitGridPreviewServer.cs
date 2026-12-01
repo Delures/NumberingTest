@@ -11,6 +11,12 @@ namespace NumberingPlugin.Revit.Services;
 /// DirectContext3D-сервер для отрисовки полос рядов, маршрута нумерации и маркеров элементов
 /// прямо во вьюпорте Revit без создания элементов модели и транзакций.
 /// </summary>
+/// <remarks>
+/// Регистрируется как мультисервер службы <c>DirectContext3DService</c> на время работы плагина.
+/// Поддерживает планы (<c>ViewPlan</c>) с расчетом отметки Z внутри <c>PlanViewRange</c> и 3D-виды (<c>View3D</c>).
+/// GPU-буферы кешируются по <c>View.Id</c> и версии сцены, автоматически освобождаются на графическом потоке
+/// при смене сцены и разбиваются на чанки для соблюдения 16-битного лимита <c>IndexBuffer</c>.
+/// </remarks>
 internal sealed class RevitGridPreviewServer : IDirectContext3DServer, IDisposable
 {
     private static readonly Guid ServerGuid = new("D7A9C3F1-6C4E-4B18-9F83-2A6D5E0C4B12");
@@ -27,29 +33,43 @@ internal sealed class RevitGridPreviewServer : IDirectContext3DServer, IDisposab
     private bool _isRegistered;
     private bool _disposed;
 
+    /// <summary>Создает экземпляр DirectContext3D-сервера с логгером для фиксации ошибок рендера и регистрации.</summary>
     public RevitGridPreviewServer(IAppLogger logger)
     {
         _logger = logger;
     }
 
+    /// <summary>Уникальный постоянный идентификатор сервера в <c>ExternalServiceRegistry</c>.</summary>
     public Guid GetServerId() => ServerGuid;
 
+    /// <summary>Идентификатор встроенной службы DirectContext3D в Revit.</summary>
     public ExternalServiceId GetServiceId() => ExternalServices.BuiltInExternalServices.DirectContext3DService;
 
+    /// <summary>Отображаемое имя сервера в списке внешних служб Revit.</summary>
     public string GetName() => "NumberingPlugin Grid Preview";
 
+    /// <summary>Идентификатор поставщика внешней службы.</summary>
     public string GetVendorId() => "NumberingPlugin";
 
+    /// <summary>Описание назначения сервера для внешней службы Revit.</summary>
     public string GetDescription() => "Предпросмотр полос рядов и порядка нумерации элементов во вьюпорте";
 
+    /// <summary>Идентификатор приложения-источника графики DirectContext3D.</summary>
     public string GetApplicationId() => "NumberingPlugin";
 
+    /// <summary>Идентификатор источника данных (не используется, возвращается пустая строка).</summary>
     public string GetSourceId() => string.Empty;
 
+    /// <summary>false — сервер не использует выбор/ручки (handles) отдельных графических примитивов.</summary>
     public bool UsesHandles() => false;
 
+    /// <summary>false — вся сетка непрозрачна и отрисовывается в основном проходе.</summary>
     public bool UseInTransparentPass(View dBView) => false;
 
+    /// <summary>
+    /// Регистрирует сервер в <c>DirectContext3DService</c> и добавляет его <see cref="ServerGuid"/>
+    /// в список активных серверов, не затирая серверы других плагинов.
+    /// </summary>
     public void Register()
     {
         if (_isRegistered)
@@ -89,6 +109,10 @@ internal sealed class RevitGridPreviewServer : IDirectContext3DServer, IDisposab
         _isRegistered = true;
     }
 
+    /// <summary>
+    /// Исключает <see cref="ServerGuid"/> из активных серверов <c>DirectContext3DService</c>
+    /// (сохраняя остальные серверы) и удаляет регистрацию при выгрузке плагина.
+    /// </summary>
     public void Unregister()
     {
         if (!_isRegistered)
@@ -136,6 +160,7 @@ internal sealed class RevitGridPreviewServer : IDirectContext3DServer, IDisposab
         }
     }
 
+    /// <summary>Потокобезопасно устанавливает новую сцену для указанного ключа документа и инкрементирует версию.</summary>
     public void SetScene(string documentKey, ViewportPreviewScene scene)
     {
         lock (_stateLock)
@@ -144,6 +169,7 @@ internal sealed class RevitGridPreviewServer : IDirectContext3DServer, IDisposab
         }
     }
 
+    /// <summary>Потокобезопасно очищает текущую сцену (переводит сервер в пустое состояние и инкрементирует версию).</summary>
     public void Clear()
     {
         lock (_stateLock)
@@ -157,6 +183,11 @@ internal sealed class RevitGridPreviewServer : IDirectContext3DServer, IDisposab
         }
     }
 
+    /// <summary>
+    /// Проверяет, нужно ли отрисовывать сетку на виде <paramref name="dBView"/>:
+    /// вид не является шаблоном, принадлежит документу текущей сцены, имеет поддерживаемый тип
+    /// и содержит хотя бы один применимый слой уровня.
+    /// </summary>
     public bool CanExecute(View dBView)
     {
         try
@@ -175,6 +206,7 @@ internal sealed class RevitGridPreviewServer : IDirectContext3DServer, IDisposab
         }
     }
 
+    /// <summary>Возвращает 3D-габариты (<see cref="Outline"/> в футах) всех применимых слоев на данном виде для отсечения сцены Revit.</summary>
     public Outline GetBoundingBox(View dBView)
     {
         try
@@ -230,6 +262,10 @@ internal sealed class RevitGridPreviewServer : IDirectContext3DServer, IDisposab
         }
     }
 
+    /// <summary>
+    /// Выполняет отрисовку линий сетки на графическом потоке Revit: перестраивает GPU-буферы
+    /// при смене версии сцены или отметки <c>ViewRange</c> и отправляет все чанки через <c>DrawContext.FlushBuffer</c>.
+    /// </summary>
     public void RenderScene(View dBView, DisplayStyle displayStyle)
     {
         if (_disposed || DrawContext.IsInterrupted() || dBView is null || !dBView.IsValidObject)
@@ -294,6 +330,7 @@ internal sealed class RevitGridPreviewServer : IDirectContext3DServer, IDisposab
         }
     }
 
+    /// <summary>Возвращает потокобезопасный снимок текущего состояния сцены под <c>_stateLock</c>.</summary>
     private PreviewState GetStateSnapshot()
     {
         lock (_stateLock)
@@ -302,6 +339,10 @@ internal sealed class RevitGridPreviewServer : IDirectContext3DServer, IDisposab
         }
     }
 
+    /// <summary>
+    /// Отбирает слои сцены, применимые к данному виду: для <see cref="ViewPlan"/> — только слой уровня
+    /// <c>GenLevel</c> (с расчетом Z внутри <c>ViewRange</c>), для <see cref="View3D"/> — все непустые слои.
+    /// </summary>
     private static bool HasApplicableLayers(
         View dBView,
         PreviewState state,
@@ -371,6 +412,7 @@ internal sealed class RevitGridPreviewServer : IDirectContext3DServer, IDisposab
         return false;
     }
 
+    /// <summary>Фильтрует поддерживаемые типы видов: планы (этажей, потолков, зон, конструктивные) и 3D-виды.</summary>
     private static bool IsSupportedViewType(ViewType viewType) =>
         viewType is ViewType.FloorPlan
             or ViewType.CeilingPlan
@@ -378,6 +420,10 @@ internal sealed class RevitGridPreviewServer : IDirectContext3DServer, IDisposab
             or ViewType.EngineeringPlan
             or ViewType.ThreeD;
 
+    /// <summary>
+    /// Вычисляет Z-координату отрисовки на плане в футах внутри видимого диапазона <see cref="PlanViewRange"/>:
+    /// чуть ниже <c>CutPlane</c> для обычных планов (и выше нижней плоскости отсечения) или чуть выше <c>CutPlane</c> для планов потолков.
+    /// </summary>
     private static double ComputePlanRenderZFeet(ViewPlan viewPlan, double fallbackLevelElevationFt)
     {
         double baseElevation = viewPlan.GenLevel?.Elevation ?? fallbackLevelElevationFt;
@@ -430,6 +476,7 @@ internal sealed class RevitGridPreviewServer : IDirectContext3DServer, IDisposab
         return baseElevation + 300.0 * MmToFeet;
     }
 
+    /// <summary>Разрешает абсолютную отметку заданной плоскости <see cref="PlanViewPlane"/> в футах (с учетом <c>Current</c> и явного уровня).</summary>
     private static bool TryResolvePlaneZFeet(
         Document doc,
         ViewPlan viewPlan,
@@ -461,6 +508,7 @@ internal sealed class RevitGridPreviewServer : IDirectContext3DServer, IDisposab
         return true;
     }
 
+    /// <summary>Освобождает кешированные GPU-буферы прошлых версий (включая уже закрытые виды).</summary>
     private void EvictStaleVersionBuffers(long currentVersion)
     {
         if (_viewBuffers.Count == 0)
@@ -491,6 +539,10 @@ internal sealed class RevitGridPreviewServer : IDirectContext3DServer, IDisposab
         }
     }
 
+    /// <summary>
+    /// Упаковывает все применимые сегменты в <see cref="VertexBuffer"/> и <see cref="IndexBuffer"/>
+    /// чанками не более <see cref="MaxSegmentsPerBuffer"/> линий с общей палитрой цветов.
+    /// </summary>
     private static CachedViewBuffers BuildBuffersForView(
         long version,
         long renderZQuantized,
@@ -595,6 +647,7 @@ internal sealed class RevitGridPreviewServer : IDirectContext3DServer, IDisposab
         }
     }
 
+    /// <summary>Создает разовую палитру из 10 непрозрачных цветов (<c>transparency = 0</c>) по всем <see cref="PreviewLineKind"/>.</summary>
     private static ColorWithTransparency[] CreateColorPalette()
     {
         var palette = new ColorWithTransparency[10];
@@ -611,6 +664,7 @@ internal sealed class RevitGridPreviewServer : IDirectContext3DServer, IDisposab
         return palette;
     }
 
+    /// <summary>Очищает сцену и освобождает все кешированные DirectContext3D-буферы.</summary>
     public void Dispose()
     {
         _disposed = true;
@@ -626,8 +680,10 @@ internal sealed class RevitGridPreviewServer : IDirectContext3DServer, IDisposab
         }
     }
 
+    /// <summary>Неизменяемый снимок состояния сцены, защищенный <c>_stateLock</c>.</summary>
     private sealed record PreviewState(long Version, string? DocumentKey, ViewportPreviewScene Scene);
 
+    /// <summary>Кеш скомпилированных чанков буферов для одного вида Revit и конкретной версии сцены/высоты.</summary>
     private sealed class CachedViewBuffers : IDisposable
     {
         public long Version { get; }
@@ -650,6 +706,7 @@ internal sealed class RevitGridPreviewServer : IDirectContext3DServer, IDisposab
         }
     }
 
+    /// <summary>Один GPU-чанк линий DirectContext3D (до 25 000 отрезков / 50 000 вершин) и его формат/эффект.</summary>
     private sealed class RenderBufferChunk : IDisposable
     {
         public VertexBuffer VertexBuffer { get; }

@@ -28,7 +28,7 @@ internal sealed class PluginHost : IDisposable
     /// <summary>Единственный экземпляр хоста; null до <see cref="Start"/> и после <see cref="Stop"/>.</summary>
     public static PluginHost? Instance { get; private set; }
 
-    /// <summary>Забирает из контейнера мост событий и очередь ExternalEvent — они нужны хосту напрямую.</summary>
+    /// <summary>Забирает из контейнера мост событий, очередь ExternalEvent и DirectContext3D-сервер — они нужны хосту напрямую.</summary>
     private PluginHost(ServiceProvider serviceProvider)
     {
         _serviceProvider = serviceProvider;
@@ -39,7 +39,7 @@ internal sealed class PluginHost : IDisposable
 
     /// <summary>
     /// Вызывается из <c>App.OnStartup</c>: регистрирует все сервисы синглтонами, строит провайдер,
-    /// инициализирует очередь ExternalEvent и подписывается на события Revit.
+    /// инициализирует очередь ExternalEvent, регистрирует DirectContext3D-сервер предпросмотра и подписывается на события Revit.
     /// Повторный вызов игнорируется (защита от двойной загрузки сборки).
     /// </summary>
     public static void Start(UIControlledApplication uiControlledApp)
@@ -135,7 +135,7 @@ internal sealed class PluginHost : IDisposable
 
     /// <summary>
     /// Закрывает окно (предварительно выставив <c>AllowClose</c> — иначе закрытие перехватывается),
-    /// отписывается от событий Revit, освобождает очередь ExternalEvent и DI-контейнер.
+    /// отписывается от событий Revit, снимает регистрацию DirectContext3D-сервера, освобождает очередь ExternalEvent и DI-контейнер.
     /// </summary>
     public void Dispose()
     {

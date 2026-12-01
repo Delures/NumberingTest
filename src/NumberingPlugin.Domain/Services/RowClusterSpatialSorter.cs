@@ -67,6 +67,13 @@ public sealed class RowClusterSpatialSorter : ISpatialSorter
         return result;
     }
 
+    /// <summary>
+    /// Кластеризует элементы уровня в полосы рядов и возвращает их вместе с границами полос
+    /// (<see cref="SpatialRowCluster.AnchorYMm"/> и <see cref="SpatialRowCluster.BandBottomYMm"/>).
+    /// </summary>
+    /// <param name="elements">Элементы одного уровня.</param>
+    /// <param name="rowToleranceMm">Допуск кластеризации в полосу, мм (отрицательный приводится к 0).</param>
+    /// <returns>Кластеризация уровня: список рядов сверху вниз и список элементов без координат.</returns>
     public SpatialLevelClustering ClusterWithinLevel(
         IReadOnlyList<ElementSnapshot> elements,
         double rowToleranceMm)
@@ -127,6 +134,10 @@ public sealed class RowClusterSpatialSorter : ISpatialSorter
         return new SpatialLevelClustering(rows, unpositioned);
     }
 
+    /// <summary>
+    /// Разделяет элементы на позиционированные и без координат, предварительно сортируя
+    /// первые сверху вниз, а вторые — по возрастанию Id.
+    /// </summary>
     private static void SplitAndSort(
         IReadOnlyList<ElementSnapshot> elements,
         out List<ElementSnapshot> positioned,

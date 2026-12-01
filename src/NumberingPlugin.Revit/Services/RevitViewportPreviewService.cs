@@ -5,7 +5,8 @@ using NumberingPlugin.Domain.Models;
 namespace NumberingPlugin.Revit.Services;
 
 /// <summary>
-/// Управляет состоянием DirectContext3D-сервера и коалесцированной перерисовкой открытых видов Revit.
+/// Адаптер <see cref="IViewportPreviewService"/>: обновляет состояние <see cref="RevitGridPreviewServer"/>
+/// и планирует коалесцированную перерисовку открытых видов Revit через <see cref="RevitExternalEventQueue"/>.
 /// </summary>
 internal sealed class RevitViewportPreviewService : IViewportPreviewService
 {
@@ -14,6 +15,7 @@ internal sealed class RevitViewportPreviewService : IViewportPreviewService
     private readonly IAppLogger _logger;
     private int _redrawScheduled;
 
+    /// <summary>Создает сервис предпросмотра поверх DirectContext3D-сервера и очереди ExternalEvent.</summary>
     public RevitViewportPreviewService(
         RevitGridPreviewServer server,
         RevitExternalEventQueue eventQueue,
@@ -24,6 +26,7 @@ internal sealed class RevitViewportPreviewService : IViewportPreviewService
         _logger = logger;
     }
 
+    /// <summary>Обновляет сцену предпросмотра для документа и инициирует перерисовку открытых видов.</summary>
     public Task UpdatePreviewAsync(DocumentIdentity document, ViewportPreviewScene scene, CancellationToken ct = default)
     {
         if (ct.IsCancellationRequested)
@@ -35,12 +38,17 @@ internal sealed class RevitViewportPreviewService : IViewportPreviewService
         return RequestRedrawAsync(ct);
     }
 
+    /// <summary>Сбрасывает сцену предпросмотра и обновляет открытые виды для немедленного скрытия графики.</summary>
     public Task ClearPreviewAsync(CancellationToken ct = default)
     {
         _server.Clear();
         return RequestRedrawAsync(ct);
     }
 
+    /// <summary>
+    /// Коалесцирует частые запросы обновления (через <c>Interlocked.Exchange</c>), чтобы не ставить
+    /// дублирующие вызовы <c>UpdateAllOpenViews()</c> в очередь <c>ExternalEvent</c>.
+    /// </summary>
     private async Task RequestRedrawAsync(CancellationToken ct)
     {
         if (Interlocked.Exchange(ref _redrawScheduled, 1) == 1)

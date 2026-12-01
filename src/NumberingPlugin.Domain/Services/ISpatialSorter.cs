@@ -19,6 +19,13 @@ public interface ISpatialSorter
         IReadOnlyList<ElementSnapshot> elements,
         double rowToleranceMm);
 
+    /// <summary>
+    /// Выполняет ту же пространственную кластеризацию, но возвращает структурированные полосы рядов
+    /// с их вертикальными границами (<c>AnchorYMm</c> и <c>BandBottomYMm</c>) для визуализации сетки.
+    /// </summary>
+    /// <param name="elements">Снимки элементов одного уровня.</param>
+    /// <param name="rowToleranceMm">Допуск в миллиметрах, задающий высоту полосы ряда.</param>
+    /// <returns>Кластеризованные ряды сверху вниз и отдельный список неразмещенных элементов.</returns>
     SpatialLevelClustering ClusterWithinLevel(
         IReadOnlyList<ElementSnapshot> elements,
         double rowToleranceMm);
