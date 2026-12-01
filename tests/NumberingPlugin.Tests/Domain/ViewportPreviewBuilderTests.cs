@@ -70,10 +70,28 @@ public sealed class ViewportPreviewBuilderTests
         Assert.Equal(6, l1.Segments.Count(s => s.Kind == PreviewLineKind.MarkerNormal));
         Assert.Equal(11, l1.Segments.Count(s => s.Kind == PreviewLineKind.OrderLabel)); // цифры 1 (2) + 2 (5) + 3 (4)
 
-        // Проверка совпадения Y полос с RowClusterSpatialSorter
-        var expectedClusters = _sorter.ClusterWithinLevel(elements.Take(4).ToArray(), 500.0);
-        var tops = l1.Segments.Where(s => s.Kind == PreviewLineKind.RowBandTop).Select(s => s.StartYMm).ToArray();
-        Assert.Equal(expectedClusters.Rows.Select(r => r.AnchorYMm).ToArray(), tops);
+        // Проверка совпадения осевых линий полос с центрами рядов (rowMinY + rowMaxY) / 2
+        // и симметричных границ ± Полоса / 2 (±250 мм для ряда с центром Y = 5000).
+        var axes = l1.Segments.Where(s => s.Kind == PreviewLineKind.RowBandTop).Select(s => s.StartYMm).ToArray();
+        Assert.Equal(new[] { 9850.0, 5000.0 }, axes);
+
+        var row2BoundaryYs = l1.Segments
+            .Where(s => s.Kind == PreviewLineKind.RowBandBottom && s.StartYMm < 6000.0)
+            .Select(s => s.StartYMm)
+            .Distinct()
+            .OrderBy(y => y)
+            .ToArray();
+        Assert.Equal(new[] { 4750.0, 5250.0 }, row2BoundaryYs);
+
+        var row2Sides = l1.Segments
+            .Where(s => s.Kind == PreviewLineKind.RowBandSide && Math.Min(s.StartYMm, s.EndYMm) < 6000.0)
+            .ToArray();
+        Assert.Equal(2, row2Sides.Length);
+        Assert.All(row2Sides, s =>
+        {
+            Assert.Equal(5250.0, s.StartYMm);
+            Assert.Equal(4750.0, s.EndYMm);
+        });
 
         var l2 = scene.Layers[1];
         Assert.Equal(20L, l2.LevelId);
@@ -117,6 +135,7 @@ public sealed class ViewportPreviewBuilderTests
     [InlineData(55)]
     [InlineData(40)]
     [InlineData(28)]
+    [InlineData(25)]
     [InlineData(20)]
     [InlineData(3)]
     public void Build_TightSegmentBudget_ProgressivelySimplifiesAndNeverExceedsBudget(int maxBudget)

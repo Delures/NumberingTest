@@ -66,7 +66,7 @@ public sealed class ViewportPreviewBuilder : IViewportPreviewBuilder
             return ViewportPreviewScene.Empty;
         }
 
-        int solidSegmentsPerBand = tolerance > 1e-3 ? 4 : 1;
+        int solidSegmentsPerBand = tolerance > 1e-3 ? 5 : 1;
         var preparedLevels = new List<PreparedLevelData>(levelBuckets.Count);
 
         int totalSolidBandSegments = 0;
@@ -205,22 +205,22 @@ public sealed class ViewportPreviewBuilder : IViewportPreviewBuilder
 
         var ordered = new List<OrderedElementEntry>(bucket.Elements.Count);
         var xValues = new List<double>(bucket.Elements.Count);
+        var bands = new BandGeometry[clustering.Rows.Count];
 
         for (int r = 0; r < clustering.Rows.Count; r++)
         {
             var row = clustering.Rows[r];
-            if (row.AnchorYMm > maxBandTop) maxBandTop = row.AnchorYMm;
-            if (row.AnchorYMm > maxY) maxY = row.AnchorYMm;
-
-            double bandBottom = tolerance > 1e-3 ? row.BandBottomYMm : row.AnchorYMm;
-            if (bandBottom < minBandBottom) minBandBottom = bandBottom;
-            if (bandBottom < minY) minY = bandBottom;
+            double rowMinY = double.MaxValue;
+            double rowMaxY = double.MinValue;
 
             for (int c = 0; c < row.Elements.Count; c++)
             {
                 var elem = row.Elements[c];
                 var sortPos = elem.Position!.Value;
                 var visualPos = elem.EffectiveVisualCenter!.Value;
+
+                if (sortPos.Y < rowMinY) rowMinY = sortPos.Y;
+                if (sortPos.Y > rowMaxY) rowMaxY = sortPos.Y;
 
                 if (sortPos.X < minX) minX = sortPos.X;
                 if (sortPos.X > maxX) maxX = sortPos.X;
@@ -238,6 +238,32 @@ public sealed class ViewportPreviewBuilder : IViewportPreviewBuilder
                 var planned = bucket.PlannedById[elem.Id];
                 ordered.Add(new OrderedElementEntry(planned, row.RowIndex, visualPos));
             }
+
+            double centerY = (rowMinY + rowMaxY) * 0.5;
+            double topY;
+            double bottomY;
+            if (tolerance > 1e-3)
+            {
+                double half = tolerance * 0.5;
+                topY = centerY + half;
+                if (r > 0 && topY > bands[r - 1].BottomYMm)
+                {
+                    topY = Math.Max(rowMaxY, bands[r - 1].BottomYMm);
+                }
+
+                bottomY = Math.Min(rowMinY, centerY - half);
+            }
+            else
+            {
+                topY = centerY;
+                bottomY = centerY;
+            }
+
+            bands[r] = new BandGeometry(centerY, topY, bottomY);
+            if (topY > maxBandTop) maxBandTop = topY;
+            if (topY > maxY) maxY = topY;
+            if (bottomY < minBandBottom) minBandBottom = bottomY;
+            if (bottomY < minY) minY = bottomY;
         }
 
         double spanX = maxX - minX;
@@ -282,9 +308,9 @@ public sealed class ViewportPreviewBuilder : IViewportPreviewBuilder
         if (tolerance > 1e-3)
         {
             ComputeDashPattern(bandWidth, bandWidth / 28.0, 250.0, 900.0, MaxBandDashes, out double dashLen, out double step);
-            int dashesPerBottom = CountDashedSegments(bandWidth, dashLen, step, MaxBandDashes);
-            // На каждую полосу: 1 верхняя + N пунктирных нижних + 2 боковых
-            detailedBandSegmentCount = clustering.Rows.Count * (1 + dashesPerBottom + 2);
+            int dashesPerBoundary = CountDashedSegments(bandWidth, dashLen, step, MaxBandDashes);
+            // На каждую полосу: 1 осевая + 2 пунктирные границы (верх и низ) + 2 боковых
+            detailedBandSegmentCount = clustering.Rows.Count * (1 + 2 * dashesPerBoundary + 2);
         }
         else
         {
@@ -338,6 +364,7 @@ public sealed class ViewportPreviewBuilder : IViewportPreviewBuilder
             bucket.LevelName,
             elevationMm,
             clustering,
+            bands,
             ordered,
             columnXs,
             bandLeftX,
@@ -477,15 +504,15 @@ public sealed class ViewportPreviewBuilder : IViewportPreviewBuilder
 
         if (detailLevel == DetailLevel.TruncatedBands)
         {
-            int maxRows = Math.Min(level.Clustering.Rows.Count, remainingBudget);
+            int maxRows = Math.Min(level.Bands.Length, remainingBudget);
             for (int r = 0; r < maxRows; r++)
             {
-                var row = level.Clustering.Rows[r];
+                var band = level.Bands[r];
                 segments.Add(new PreviewSegment2D(
                     level.BandLeftX,
-                    row.AnchorYMm,
+                    band.CenterYMm,
                     level.BandRightX,
-                    row.AnchorYMm,
+                    band.CenterYMm,
                     PreviewLineKind.RowBandTop));
             }
         }
@@ -535,43 +562,54 @@ public sealed class ViewportPreviewBuilder : IViewportPreviewBuilder
             segments);
     }
 
-    /// <summary>Добавляет горизонтальные полосы рядов (в детальных режимах нижняя граница пунктирная).</summary>
+    /// <summary>
+    /// Добавляет симметричные полосы рядов: осевую линию по центру ряда и (при допуске больше 0)
+    /// верхнюю и нижнюю границы допуска ± Полоса / 2 (пунктирные в детальных режимах) с боковыми ограничителями.
+    /// </summary>
     private static void EmitBands(
         PreparedLevelData level,
         double tolerance,
-        bool dashedBottom,
+        bool dashedBoundaries,
         List<PreviewSegment2D> segments)
     {
         bool drawBox = tolerance > 1e-3;
         double bandWidth = level.BandRightX - level.BandLeftX;
         double dashLen = 0.0;
         double step = 0.0;
-        if (drawBox && dashedBottom)
+        if (drawBox && dashedBoundaries)
         {
             ComputeDashPattern(bandWidth, bandWidth / 28.0, 250.0, 900.0, MaxBandDashes, out dashLen, out step);
         }
 
-        for (int r = 0; r < level.Clustering.Rows.Count; r++)
+        for (int r = 0; r < level.Bands.Length; r++)
         {
-            var row = level.Clustering.Rows[r];
-            double topY = row.AnchorYMm;
+            var band = level.Bands[r];
             segments.Add(new PreviewSegment2D(
                 level.BandLeftX,
-                topY,
+                band.CenterYMm,
                 level.BandRightX,
-                topY,
+                band.CenterYMm,
                 PreviewLineKind.RowBandTop));
 
             if (drawBox)
             {
-                double bottomY = row.BandBottomYMm;
-                if (dashedBottom)
+                if (dashedBoundaries)
                 {
                     EmitDashedLine(
                         level.BandLeftX,
-                        bottomY,
+                        band.TopYMm,
                         level.BandRightX,
-                        bottomY,
+                        band.TopYMm,
+                        dashLen,
+                        step,
+                        MaxBandDashes,
+                        PreviewLineKind.RowBandBottom,
+                        segments);
+                    EmitDashedLine(
+                        level.BandLeftX,
+                        band.BottomYMm,
+                        level.BandRightX,
+                        band.BottomYMm,
                         dashLen,
                         step,
                         MaxBandDashes,
@@ -582,23 +620,29 @@ public sealed class ViewportPreviewBuilder : IViewportPreviewBuilder
                 {
                     segments.Add(new PreviewSegment2D(
                         level.BandLeftX,
-                        bottomY,
+                        band.TopYMm,
                         level.BandRightX,
-                        bottomY,
+                        band.TopYMm,
+                        PreviewLineKind.RowBandBottom));
+                    segments.Add(new PreviewSegment2D(
+                        level.BandLeftX,
+                        band.BottomYMm,
+                        level.BandRightX,
+                        band.BottomYMm,
                         PreviewLineKind.RowBandBottom));
                 }
 
                 segments.Add(new PreviewSegment2D(
                     level.BandLeftX,
-                    topY,
+                    band.TopYMm,
                     level.BandLeftX,
-                    bottomY,
+                    band.BottomYMm,
                     PreviewLineKind.RowBandSide));
                 segments.Add(new PreviewSegment2D(
                     level.BandRightX,
-                    topY,
+                    band.TopYMm,
                     level.BandRightX,
-                    bottomY,
+                    band.BottomYMm,
                     PreviewLineKind.RowBandSide));
             }
         }
@@ -1052,12 +1096,16 @@ public sealed class ViewportPreviewBuilder : IViewportPreviewBuilder
         int RowIndex,
         Point3D Position);
 
+    /// <summary>Симметричные вертикальные границы полосы одного ряда (осевая линия и верхняя/нижняя границы допуска).</summary>
+    private readonly record struct BandGeometry(double CenterYMm, double TopYMm, double BottomYMm);
+
     /// <summary>Предварительно вычисленные данные уровня для оценки бюджета и генерации 2D-отрезков.</summary>
     private sealed record PreparedLevelData(
         long? LevelId,
         string LevelName,
         double ElevationMm,
         SpatialLevelClustering Clustering,
+        BandGeometry[] Bands,
         List<OrderedElementEntry> OrderedElements,
         double[] ColumnXs,
         double BandLeftX,

@@ -21,7 +21,7 @@ internal sealed class RevitCategoryRegistry : ICategoryRegistry
             TargetParameter: BuiltInParameter.ALL_MODEL_MARK,
             TargetParameterDisplayName: "Mark",
             DefaultTemplate: "С-{Уровень}-{N:000}",
-            LocationStrategy: LocationExtractionStrategy.CurveTopLeft),
+            LocationStrategy: LocationExtractionStrategy.CurveMidpoint),
         new(
             Key: "Doors",
             DisplayName: "Двери",
