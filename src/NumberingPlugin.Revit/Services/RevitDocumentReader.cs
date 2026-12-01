@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Autodesk.Revit.DB;
+using Autodesk.Revit.DB.Architecture;
 using Autodesk.Revit.UI;
 using NumberingPlugin.Application.Models;
 using NumberingPlugin.Domain.Models;
@@ -162,6 +163,15 @@ internal sealed class RevitDocumentReader
 
     private static string ResolveElementName(Element elem, long id)
     {
+        if (elem is Room room)
+        {
+            string? roomName = room.get_Parameter(BuiltInParameter.ROOM_NAME)?.AsString();
+            if (!string.IsNullOrWhiteSpace(roomName))
+            {
+                return roomName!;
+            }
+        }
+
         string name = elem.Name;
         return string.IsNullOrWhiteSpace(name) ? $"Элемент #{id}" : name;
     }
