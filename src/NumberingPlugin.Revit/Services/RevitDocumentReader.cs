@@ -9,9 +9,16 @@ using NumberingPlugin.Revit.Compatibility;
 
 namespace NumberingPlugin.Revit.Services;
 
+/// <summary>
+/// Читает документ через Revit API: состояние активного документа, снапшоты элементов категории
+/// (имя, уровень, значение целевого параметра, позиция, доступность записи) и сырое выделение модели.
+/// Все методы вызываются только из основного потока Revit — через <see cref="RevitExternalEventQueue"/>.
+/// </summary>
 internal sealed class RevitDocumentReader
 {
+    /// <summary>Коэффициент перевода внутренних единиц Revit (футы) в миллиметры.</summary>
     private const double FeetToMillimeters = 304.8;
+
     private readonly RevitCategoryRegistry _categoryRegistry;
 
     public RevitDocumentReader(RevitCategoryRegistry categoryRegistry)
@@ -19,9 +26,14 @@ internal sealed class RevitDocumentReader
         _categoryRegistry = categoryRegistry;
     }
 
+    /// <summary>Состояние активного документа UI-приложения.</summary>
     public DocumentStatus GetDocumentStatus(UIApplication uiApp) =>
         GetDocumentStatus(uiApp.ActiveUIDocument?.Document);
 
+    /// <summary>
+    /// Проверяет пригодность документа для нумерации: нет документа, документ семейства (.rfa)
+    /// или открытие только для чтения — каждый случай со своим текстом <c>UnsupportedReason</c> для UI.
+    /// </summary>
     public DocumentStatus GetDocumentStatus(Document? doc)
     {
         if (doc is null)
@@ -60,6 +72,14 @@ internal sealed class RevitDocumentReader
             Document: identity);
     }
 
+    /// <summary>
+    /// Читает категорию: собирает все экземпляры через FilteredElementCollector, отсеивает их
+    /// предикатом определения категории (<c>ElementFilter</c>) и строит <see cref="ElementSnapshot"/> —
+    /// имя, уровень с отметкой в мм, текущее значение целевого параметра, позиция в мм,
+    /// признак доступности параметра для записи. Дополнительно читает сырое выделение модели
+    /// (без фильтра по категории — его применяет ViewModel).
+    /// При неподдерживаемом документе возвращает пустой результат с соответствующим статусом.
+    /// </summary>
     public CategoryLoadResult ReadCategory(UIApplication uiApp, string categoryKey)
     {
         var sw = Stopwatch.StartNew();
@@ -145,6 +165,10 @@ internal sealed class RevitDocumentReader
         return new CategoryLoadResult(status, catDef.Key, snapshots, selectedIds, sw.ElapsedMilliseconds);
     }
 
+    /// <summary>
+    /// Кэш всех уровней документа: Id → (имя, отметка в мм). Строится один раз на чтение категории,
+    /// чтобы определение уровня каждого элемента было словарным поиском, а не повторным запросом к Revit.
+    /// </summary>
     private static Dictionary<long, (string Name, double ElevationMm)> BuildLevelCache(Document doc)
     {
         var cache = new Dictionary<long, (string Name, double ElevationMm)>();
@@ -161,6 +185,10 @@ internal sealed class RevitDocumentReader
         return cache;
     }
 
+    /// <summary>
+    /// Отображаемое имя элемента: для помещений — параметр ROOM_NAME (у Room свойство Name содержит тип),
+    /// иначе имя типа элемента; при пустом значении — «Элемент #id».
+    /// </summary>
     private static string ResolveElementName(Element elem, long id)
     {
         if (elem is Room room)
@@ -176,6 +204,12 @@ internal sealed class RevitDocumentReader
         return string.IsNullOrWhiteSpace(name) ? $"Элемент #{id}" : name;
     }
 
+    /// <summary>
+    /// Определяет уровень элемента по цепочке фолбэков: <c>Element.LevelId</c> → встроенные параметры
+    /// (WALL_BASE_CONSTRAINT, FAMILY_LEVEL_PARAM, INSTANCE_REFERENCE_LEVEL_PARAM, SCHEDULE_LEVEL_PARAM)
+    /// → уровень хоста у FamilyInstance. Возвращает (Id, имя, отметка в мм) либо (null, null, null),
+    /// если уровень определить не удалось — планировщик группирует такие элементы в отдельную корзину.
+    /// </summary>
     private static (long? LevelId, string? LevelName, double? ElevationMm) ResolveLevel(
         Element elem,
         Dictionary<long, (string Name, double ElevationMm)> levelCache)
@@ -208,6 +242,7 @@ internal sealed class RevitDocumentReader
         return (null, null, null);
     }
 
+    /// <summary>Значение параметра типа ElementId, если параметр существует и содержит валидную ссылку; иначе null.</summary>
     private static ElementId? TryGetLevelIdFromParameter(Element elem, BuiltInParameter bip)
     {
         Parameter? p = elem.get_Parameter(bip);

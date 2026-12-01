@@ -10,11 +10,19 @@ using NumberingPlugin.Revit.Services;
 
 namespace NumberingPlugin.Revit;
 
+/// <summary>
+/// Точка входа плагина (IExternalApplication): при запуске Revit стартует <see cref="PluginHost"/>,
+/// создает панель ленты «Нумерация» с кнопкой команды и регистрирует AssemblyResolver (только net48).
+/// </summary>
 public sealed class App : IExternalApplication
 {
     private const string PanelName = "Нумерация";
     private const string ButtonName = "OpenNumberingWindow";
 
+    /// <summary>
+    /// Вызывается Revit при загрузке плагина. Любая ошибка инициализации показывается
+    /// в TaskDialog и возвращает Failed — Revit отключит плагин, но не упадет сам.
+    /// </summary>
     public Result OnStartup(UIControlledApplication application)
     {
         try
@@ -51,6 +59,7 @@ public sealed class App : IExternalApplication
         }
     }
 
+    /// <summary>Вызывается при завершении Revit: останавливает PluginHost и снимает перехват загрузки сборок.</summary>
     public Result OnShutdown(UIControlledApplication application)
     {
         PluginHost.Stop();
@@ -60,6 +69,7 @@ public sealed class App : IExternalApplication
         return Result.Succeeded;
     }
 
+    /// <summary>Ищет панель ленты по имени и возвращает ее; если панели нет — создает новую.</summary>
     private static RibbonPanel GetOrCreateRibbonPanel(UIControlledApplication application, string panelName)
     {
         IList<RibbonPanel> existing = application.GetRibbonPanels();
@@ -74,6 +84,10 @@ public sealed class App : IExternalApplication
         return application.CreateRibbonPanel(panelName);
     }
 
+    /// <summary>
+    /// Программно рисует иконку кнопки: синий скругленный квадрат с надписью «#1».
+    /// WPF-рендеринг вместо PNG-ресурсов — не нужны отдельные файлы под каждую версию Revit.
+    /// </summary>
     private static BitmapSource CreateBadgeIcon(int size)
     {
         var visual = new DrawingVisual();

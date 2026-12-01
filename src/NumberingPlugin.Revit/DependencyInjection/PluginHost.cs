@@ -13,6 +13,10 @@ using NumberingPlugin.UI.Views;
 
 namespace NumberingPlugin.Revit.DependencyInjection;
 
+/// <summary>
+/// Корень композиции плагина: строит MS.DI-контейнер (Domain → Application → Revit-адаптеры → UI),
+/// владеет жизненным циклом главного окна и является единственной точкой доступа через <see cref="Instance"/>.
+/// </summary>
 internal sealed class PluginHost : IDisposable
 {
     private readonly ServiceProvider _serviceProvider;
@@ -20,8 +24,10 @@ internal sealed class PluginHost : IDisposable
     private readonly RevitExternalEventQueue _eventQueue;
     private MainWindow? _window;
 
+    /// <summary>Единственный экземпляр хоста; null до <see cref="Start"/> и после <see cref="Stop"/>.</summary>
     public static PluginHost? Instance { get; private set; }
 
+    /// <summary>Забирает из контейнера мост событий и очередь ExternalEvent — они нужны хосту напрямую.</summary>
     private PluginHost(ServiceProvider serviceProvider)
     {
         _serviceProvider = serviceProvider;
@@ -29,6 +35,11 @@ internal sealed class PluginHost : IDisposable
         _eventQueue = serviceProvider.GetRequiredService<RevitExternalEventQueue>();
     }
 
+    /// <summary>
+    /// Вызывается из <c>App.OnStartup</c>: регистрирует все сервисы синглтонами, строит провайдер,
+    /// инициализирует очередь ExternalEvent и подписывается на события Revit.
+    /// Повторный вызов игнорируется (защита от двойной загрузки сборки).
+    /// </summary>
     public static void Start(UIControlledApplication uiControlledApp)
     {
         if (Instance is not null)
@@ -71,6 +82,11 @@ internal sealed class PluginHost : IDisposable
         Instance = host;
     }
 
+    /// <summary>
+    /// Показывает главное окно или активирует существующее (создается заново, если предыдущее
+    /// было закрыто/уничтожено). Окно привязывается к главному окну Revit как owner — не теряется
+    /// при переключении приложений; при каждой активации данные перечитываются (<c>RefreshOnActivate</c>).
+    /// </summary>
     public void ShowOrActivateWindow(UIApplication uiApp)
     {
         if (_window is null || !PresentationSource.FromVisual(_window)?.IsDisposed == false)
@@ -101,14 +117,20 @@ internal sealed class PluginHost : IDisposable
         _window.Activate();
     }
 
+    /// <summary>Доступ к логгеру для кода вне контейнера (например, команд ленты).</summary>
     public IAppLogger GetLogger() => _serviceProvider.GetRequiredService<IAppLogger>();
 
+    /// <summary>Останавливает плагин при выходе из Revit: освобождает <see cref="Instance"/>.</summary>
     public static void Stop()
     {
         Instance?.Dispose();
         Instance = null;
     }
 
+    /// <summary>
+    /// Закрывает окно (предварительно выставив <c>AllowClose</c> — иначе закрытие перехватывается),
+    /// отписывается от событий Revit, освобождает очередь ExternalEvent и DI-контейнер.
+    /// </summary>
     public void Dispose()
     {
         try

@@ -19,6 +19,7 @@ public sealed class NumberingApplicationService
     private readonly INumberingPlanner _numberingPlanner;
     private readonly IAppLogger _logger;
 
+    /// <summary>Создает сервис со всеми портовыми зависимостями (инжектируются composition root'ом).</summary>
     public NumberingApplicationService(
         ICategoryRegistry categoryRegistry,
         IRevitDocumentGateway documentGateway,
@@ -35,8 +36,13 @@ public sealed class NumberingApplicationService
         _logger = logger;
     }
 
+    /// <summary>Все поддерживаемые категории нумерации в порядке отображения (для заполнения селектора в UI).</summary>
     public IReadOnlyList<CategoryDescriptor> GetCategories() => _categoryRegistry.GetAll();
 
+    /// <summary>
+    /// Категория по ключу (без учета регистра). При пустом или неизвестном ключе возвращает
+    /// первую категорию из реестра — UI всегда получает валидный выбор.
+    /// </summary>
     public CategoryDescriptor GetCategoryOrDefault(string? categoryKey)
     {
         var all = _categoryRegistry.GetAll();
@@ -54,10 +60,16 @@ public sealed class NumberingApplicationService
         return all[0];
     }
 
+    /// <summary>Загружает настройки из персистентного хранилища (JSON в профиле пользователя).</summary>
     public PluginSettings LoadSettings() => _settingsRepository.Load();
 
+    /// <summary>Сохраняет настройки в персистентное хранилище.</summary>
     public void SaveSettings(PluginSettings settings) => _settingsRepository.Save(settings);
 
+    /// <summary>
+    /// Действующий шаблон нумерации для категории: сохраненный пользовательский шаблон,
+    /// а при его отсутствии — <see cref="CategoryDescriptor.DefaultTemplate"/> категории.
+    /// </summary>
     public string GetTemplateForCategory(PluginSettings settings, CategoryDescriptor category)
     {
         if (settings.Categories.TryGetValue(category.Key, out var catSettings)
@@ -69,12 +81,18 @@ public sealed class NumberingApplicationService
         return category.DefaultTemplate;
     }
 
+    /// <summary>Проверяет строку шаблона без расчета плана — для быстрого показа ошибок в UI.</summary>
     public TemplateValidationResult ValidateTemplate(string? pattern) =>
         _templateParser.Parse(pattern);
 
+    /// <summary>Проксирует запрос состояния активного документа (наличие и пригодность для нумерации) в шлюз.</summary>
     public Task<DocumentStatus> GetDocumentStatusAsync(CancellationToken ct = default) =>
         _documentGateway.GetDocumentStatusAsync(ct);
 
+    /// <summary>
+    /// Загружает категорию через шлюз (чтение выполняется в основном потоке Revit)
+    /// и фиксирует [PERF]-замер длительности.
+    /// </summary>
     public async Task<CategoryLoadResult> LoadCategoryAsync(string categoryKey, CancellationToken ct = default)
     {
         var result = await _documentGateway.LoadCategoryAsync(categoryKey, ct).ConfigureAwait(false);
@@ -85,6 +103,21 @@ public sealed class NumberingApplicationService
         return result;
     }
 
+    /// <summary>
+    /// Рассчитывает план нумерации для предпросмотра: определяет охват (выделение в модели или вся категория),
+    /// применяет поисковый фильтр, валидирует шаблон и строит план. Не обращается к Revit API,
+    /// поэтому может вызываться на каждое изменение ввода (в UI — с дебаунсом).
+    /// При невалидном шаблоне строит запасной план с пустыми значениями и статусом Unchanged —
+    /// таблица продолжает показывать элементы, а ошибки шаблона UI отображает отдельно.
+    /// </summary>
+    /// <param name="allElements">Снапшоты всех элементов категории (полные данные для нумерации).</param>
+    /// <param name="selectedElementIds">Id элементов, выделенных в модели; непустой набор включает режим «только выделение».</param>
+    /// <param name="showAllOverride">true — принудительно нумеровать все элементы, игнорируя выделение.</param>
+    /// <param name="searchText">Строка поиска; null или пустая — без фильтрации.</param>
+    /// <param name="templateText">Сырой шаблон нумерации, например «{Level}-{N:000}».</param>
+    /// <param name="conflictMode">Режим разрешения конфликтов с уже занятыми номерами.</param>
+    /// <param name="rowToleranceMm">Допуск кластеризации элементов в полосу ряда, мм.</param>
+    /// <param name="startNumber">Стартовое значение счетчика на каждом уровне.</param>
     public PlanComputationResult ComputePlan(
         IReadOnlyList<ElementSnapshot> allElements,
         IReadOnlyCollection<long> selectedElementIds,
@@ -161,6 +194,15 @@ public sealed class NumberingApplicationService
             sw.ElapsedMilliseconds);
     }
 
+    /// <summary>
+    /// Записывает план в модель: отбирает элементы, требующие записи
+    /// (<see cref="PlannedElementNumber.ShouldWrite"/>), отправляет их одним запросом через шлюз
+    /// и фиксирует [PERF]-замер транзакции.
+    /// </summary>
+    /// <param name="expectedDocument">Документ, для которого рассчитан план; если пользователь успел переключить документ, адаптер прервет запись.</param>
+    /// <param name="categoryKey">Ключ категории — по нему адаптер определяет целевой параметр записи.</param>
+    /// <param name="plan">Рассчитанный план нумерации.</param>
+    /// <param name="ct">Токен отмены операции.</param>
     public async Task<ApplyWithReloadResult> ApplyPlanAsync(
         DocumentIdentity expectedDocument,
         string categoryKey,

@@ -22,6 +22,10 @@ public sealed class JsonSettingsRepository : ISettingsRepository
     private readonly IAppLogger _logger;
     private readonly object _sync = new();
 
+    /// <summary>
+    /// Создает репозиторий. <paramref name="filePath"/> — путь к JSON-файлу;
+    /// если не задан, используется <see cref="GetDefaultFilePath"/>.
+    /// </summary>
     public JsonSettingsRepository(IAppLogger logger, string? filePath = null)
     {
         _logger = logger;
@@ -30,12 +34,19 @@ public sealed class JsonSettingsRepository : ISettingsRepository
             : filePath!;
     }
 
+    /// <summary>Путь настроек по умолчанию: %AppData%\NumberingPlugin\settings.json.</summary>
     public static string GetDefaultFilePath()
     {
         string appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
         return Path.Combine(appData, "NumberingPlugin", "settings.json");
     }
 
+    /// <summary>
+    /// Читает настройки из JSON. При отсутствии файла, пустом содержимом или ошибке разбора
+    /// возвращает значения по умолчанию; поврежденный файл копируется в *.corrupt.&lt;время&gt;.bak.
+    /// Значения за пределами допустимого (RowToleranceMm &lt; 0, StartNumber &lt; 1) исправляются на стандартные.
+    /// Потокобезопасно (lock).
+    /// </summary>
     public PluginSettings Load()
     {
         lock (_sync)
@@ -84,6 +95,10 @@ public sealed class JsonSettingsRepository : ISettingsRepository
         }
     }
 
+    /// <summary>
+    /// Атомарно записывает настройки: сначала во временный файл *.tmp, затем замена основного.
+    /// Ошибки записи логируются и не пробрасываются — плагин продолжает работу. Потокобезопасно (lock).
+    /// </summary>
     public void Save(PluginSettings settings)
     {
         lock (_sync)
@@ -114,6 +129,7 @@ public sealed class JsonSettingsRepository : ISettingsRepository
         }
     }
 
+    /// <summary>Создает резервную копию поврежденного файла настроек для последующего анализа.</summary>
     private void TryBackupCorruptFile()
     {
         try

@@ -10,6 +10,20 @@ namespace NumberingPlugin.Domain.Services;
 /// </summary>
 public sealed class RowClusterSpatialSorter : ISpatialSorter
 {
+    /// <summary>
+    /// Кластеризует элементы на полосы рядов и упорядочивает их.
+    /// </summary>
+    /// <remarks>
+    /// Алгоритм: элементы с координатами сортируются по убыванию Y (сверху вниз), затем одним проходом
+    /// собираются в полосы — пока разница между Y очередного элемента и Y «якоря» полосы (первого элемента полосы)
+    /// не превышает <paramref name="rowToleranceMm"/>, элемент добавляется в текущую полосу; иначе полоса
+    /// финализируется (сортировка по возрастанию X, слева направо) и начинается новая.
+    /// Все сравнения при равенстве координат завершаются сравнением Id — порядок детерминирован.
+    /// Элементы без координат выносятся в конец по возрастанию Id. Отрицательный допуск приводится к 0.
+    /// </remarks>
+    /// <param name="elements">Элементы одного уровня.</param>
+    /// <param name="rowToleranceMm">Допуск кластеризации в полосу, мм.</param>
+    /// <returns>Новый отсортированный список.</returns>
     public IReadOnlyList<ElementSnapshot> SortWithinLevel(
         IReadOnlyList<ElementSnapshot> elements,
         double rowToleranceMm)
@@ -70,12 +84,14 @@ public sealed class RowClusterSpatialSorter : ISpatialSorter
         return result;
     }
 
+    /// <summary>Финализирует полосу: сортирует слева направо и переносит в результат.</summary>
     private static void AppendSortedRow(List<ElementSnapshot> row, List<ElementSnapshot> destination)
     {
         row.Sort(CompareLeftToRight);
         destination.AddRange(row);
     }
 
+    /// <summary>Сравнение «сверху вниз»: Y по убыванию, при равенстве — X по возрастанию, затем Id (детерминизм).</summary>
     private static int CompareTopToBottom(ElementSnapshot left, ElementSnapshot right)
     {
         var pLeft = left.Position!.Value;
@@ -96,6 +112,7 @@ public sealed class RowClusterSpatialSorter : ISpatialSorter
         return left.Id.CompareTo(right.Id);
     }
 
+    /// <summary>Сравнение «слева направо» внутри полосы: X по возрастанию, при равенстве — Y по убыванию, затем Id.</summary>
     private static int CompareLeftToRight(ElementSnapshot left, ElementSnapshot right)
     {
         var pLeft = left.Position!.Value;

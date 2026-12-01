@@ -18,11 +18,17 @@ internal sealed class RevitDocumentEventsBridge : IDocumentEventsSource
     private readonly IAppLogger _logger;
     private UIControlledApplication? _uiControlledApp;
 
+    /// <inheritdoc />
     public event EventHandler<DocumentStatus>? ActiveDocumentChanged;
+
+    /// <inheritdoc />
     public event EventHandler<DocumentIdentity>? DocumentClosing;
+
 #if !REVIT2023_OR_GREATER
 #pragma warning disable CS0067
 #endif
+    /// <inheritdoc />
+    /// <remarks>Фактически поднимается только в Revit 2023+ (событие SelectionChanged появилось в API 2023).</remarks>
     public event EventHandler<IReadOnlyCollection<long>>? SelectionChanged;
 #if !REVIT2023_OR_GREATER
 #pragma warning restore CS0067
@@ -34,6 +40,10 @@ internal sealed class RevitDocumentEventsBridge : IDocumentEventsSource
         _logger = logger;
     }
 
+    /// <summary>
+    /// Подписывается на события Revit: ViewActivated (переключение видов/документов),
+    /// DocumentClosing, DocumentClosed и SelectionChanged (только Revit 2023+).
+    /// </summary>
     public void Attach(UIControlledApplication application)
     {
         _uiControlledApp = application;
@@ -45,6 +55,7 @@ internal sealed class RevitDocumentEventsBridge : IDocumentEventsSource
 #endif
     }
 
+    /// <summary>Отписывается от всех событий Revit; вызывается при остановке плагина.</summary>
     public void Detach()
     {
         if (_uiControlledApp is null)
@@ -61,6 +72,7 @@ internal sealed class RevitDocumentEventsBridge : IDocumentEventsSource
         _uiControlledApp = null;
     }
 
+    /// <summary>Активирован вид (в т.ч. переключение между документами) — уведомляет о статусе нового активного документа. Ошибки логируются и не пробрасываются в Revit.</summary>
     private void OnViewActivated(object? sender, ViewActivatedEventArgs e)
     {
         try
@@ -75,6 +87,7 @@ internal sealed class RevitDocumentEventsBridge : IDocumentEventsSource
         }
     }
 
+    /// <summary>Документ закрывается — передает его идентификацию, чтобы UI очистил привязанные данные.</summary>
     private void OnDocumentClosing(object? sender, DocumentClosingEventArgs e)
     {
         try
@@ -89,6 +102,7 @@ internal sealed class RevitDocumentEventsBridge : IDocumentEventsSource
         }
     }
 
+    /// <summary>Документ закрыт — если открытых документов не осталось, уведомляет статусом «нет документа».</summary>
     private void OnDocumentClosed(object? sender, DocumentClosedEventArgs e)
     {
         try
@@ -105,6 +119,7 @@ internal sealed class RevitDocumentEventsBridge : IDocumentEventsSource
     }
 
 #if REVIT2023_OR_GREATER
+    /// <summary>Revit 2023+: переводит выделенные ElementId в числовые Id и уведомляет подписчиков.</summary>
     private void OnSelectionChanged(object? sender, SelectionChangedEventArgs e)
     {
         try

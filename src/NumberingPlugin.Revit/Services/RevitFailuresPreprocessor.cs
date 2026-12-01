@@ -10,6 +10,7 @@ internal sealed class RevitFailuresPreprocessor : IFailuresPreprocessor
 {
     private readonly Dictionary<string, int> _warningCounts = new(StringComparer.Ordinal);
 
+    /// <summary>Список подавленных предупреждений; повторения сворачиваются в «текст (×N)».</summary>
     public IReadOnlyList<string> GetAggregatedWarnings()
     {
         var list = new List<string>(_warningCounts.Count);
@@ -21,6 +22,11 @@ internal sealed class RevitFailuresPreprocessor : IFailuresPreprocessor
         return list;
     }
 
+    /// <summary>
+    /// Callback Revit при коммите транзакции: предупреждения (Warning) удаляются через DeleteWarning
+    /// и подсчитываются по тексту, ошибки проходят дальше без изменений (Continue).
+    /// Экземпляр создается на одну транзакцию — счетчики не переиспользуются.
+    /// </summary>
     public FailureProcessingResult PreprocessFailures(FailuresAccessor failuresAccessor)
     {
         IList<FailureMessageAccessor> messages = failuresAccessor.GetFailureMessages();

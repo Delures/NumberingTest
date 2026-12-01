@@ -5,10 +5,23 @@ using NumberingPlugin.Revit.Categories;
 
 namespace NumberingPlugin.Revit.Services;
 
+/// <summary>
+/// Извлекает позицию элемента в миллиметрах для пространственной сортировки.
+/// Стратегия задается определением категории; каждая стратегия имеет цепочку фолбэков.
+/// Неразмещенные элементы возвращают null — сортировщик уносит их в конец списка.
+/// </summary>
 internal static class RevitElementLocationExtractor
 {
+    /// <summary>Коэффициент перевода внутренних единиц Revit (футы) в миллиметры.</summary>
     private const double FeetToMillimeters = 304.8;
 
+    /// <summary>
+    /// Позиция элемента в мм по стратегии категории:
+    /// CurveTopLeft — «верхняя левая» точка кривой (линии) через доменный SpatialPointSelector.SelectTopLeft;
+    /// CurveMidpoint — середина кривой; Point — точка размещения (LocationPoint).
+    /// Фолбэки при недоступном основном источнике: точка размещения → середина кривой → центр габаритного бокса.
+    /// Помещения без Location (неразмещенные) дают null.
+    /// </summary>
     public static Point3D? TryGetPositionMm(Element element, LocationExtractionStrategy strategy)
     {
         // Неразмещенные (или нелокализованные) помещения не имеют Location.
@@ -49,6 +62,11 @@ internal static class RevitElementLocationExtractor
         return ToPoint3DMm(xyz);
     }
 
+    /// <summary>
+    /// «Верхняя левая» точка кривой элемента: у Line выбирается из двух концов, у остальных кривых —
+    /// из всех точек тесселяции; выбор делает доменный SpatialPointSelector.SelectTopLeft.
+    /// Незамкнутая/несвязанная кривая (!IsBound) — стартовая точка.
+    /// </summary>
     private static Point3D? TryGetCurveTopLeftMm(Element element)
     {
         if (element.Location is not LocationCurve lc || lc.Curve is null)
@@ -92,14 +110,17 @@ internal static class RevitElementLocationExtractor
         return SpatialPointSelector.SelectTopLeft(points);
     }
 
+    /// <summary>Переводит XYZ (футы) в доменный Point3D (миллиметры).</summary>
     private static Point3D ToPoint3DMm(XYZ xyz) =>
         new(xyz.X * FeetToMillimeters, xyz.Y * FeetToMillimeters, xyz.Z * FeetToMillimeters);
 
+    /// <summary>Точка размещения элемента (LocationPoint.Point) или null, если размещение не точечное.</summary>
     private static XYZ? TryGetLocationPoint(Element element)
     {
         return element.Location is LocationPoint lp ? lp.Point : null;
     }
 
+    /// <summary>Середина связанной кривой (Evaluate(0.5)), для несвязанной — стартовая точка; null при отсутствии LocationCurve.</summary>
     private static XYZ? TryGetCurveMidpoint(Element element)
     {
         if (element.Location is not LocationCurve lc || lc.Curve is null)
@@ -112,6 +133,7 @@ internal static class RevitElementLocationExtractor
             : lc.Curve.GetEndPoint(0);
     }
 
+    /// <summary>Центр габаритного бокса элемента в глобальных координатах (view = null); последний фолбэк.</summary>
     private static XYZ? TryGetBoundingBoxCenter(Element element)
     {
         BoundingBoxXYZ? bb = element.get_BoundingBox(null);
@@ -123,6 +145,7 @@ internal static class RevitElementLocationExtractor
         return (bb.Min + bb.Max) * 0.5;
     }
 
+    /// <summary>Отсекает NaN/Infinity в координатах — Revit возвращает их для некоторых неразмещенных элементов.</summary>
     private static bool IsValidXyz(XYZ point)
     {
         return !double.IsNaN(point.X) && !double.IsInfinity(point.X)
@@ -130,6 +153,10 @@ internal static class RevitElementLocationExtractor
             && !double.IsNaN(point.Z) && !double.IsInfinity(point.Z);
     }
 
+    /// <summary>
+    /// Совместимость версий: в Revit 2024+ ElementId хранит long (<c>Value</c>),
+    /// в более ранних — int (<c>IntegerValue</c>); сравнение с BuiltInCategory через условную компиляцию.
+    /// </summary>
     private static bool IntegerValueOrValueEquals(this ElementId id, BuiltInCategory category)
     {
 #if REVIT2024_OR_GREATER

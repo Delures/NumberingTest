@@ -11,6 +11,7 @@ namespace NumberingPlugin.Revit.Categories;
 /// </summary>
 internal sealed class RevitCategoryRegistry : ICategoryRegistry
 {
+    /// <summary>Определения всех поддерживаемых категорий: стены, двери, окна, помещения.</summary>
     private static readonly IReadOnlyList<RevitCategoryDefinition> Definitions = new RevitCategoryDefinition[]
     {
         new(
@@ -48,24 +49,35 @@ internal sealed class RevitCategoryRegistry : ICategoryRegistry
             ElementFilter: IsPlacedAndEnclosedRoom)
     };
 
+    /// <summary>
+    /// Фильтр помещений: в нумерацию попадают только размещенные (есть Location), привязанные к уровню
+    /// помещения ненулевой площади — неразмещенные Room-заглушки исключаются.
+    /// </summary>
     private static bool IsPlacedAndEnclosedRoom(Element element) =>
         element is Room room
         && room.Location is not null
         && room.LevelId != ElementId.InvalidElementId
         && room.Area > 1e-6;
 
+    /// <summary>Доменное представление категорий (CategoryDescriptor) — строится из Definitions один раз.</summary>
     private static readonly IReadOnlyList<CategoryDescriptor> Descriptors = Definitions
         .Select(d => new CategoryDescriptor(d.Key, d.DisplayName, d.TargetParameterDisplayName, d.DefaultTemplate))
         .ToArray();
 
+    /// <inheritdoc />
     public IReadOnlyList<CategoryDescriptor> GetAll() => Descriptors;
 
+    /// <inheritdoc />
     public CategoryDescriptor GetByKey(string key)
     {
         var def = GetDefinition(key);
         return new CategoryDescriptor(def.Key, def.DisplayName, def.TargetParameterDisplayName, def.DefaultTemplate);
     }
 
+    /// <summary>
+    /// Revit-определение категории по ключу (без учета регистра) — для Reader/Writer.
+    /// Неизвестный ключ возвращает первое определение, что согласуется с GetCategoryOrDefault.
+    /// </summary>
     public RevitCategoryDefinition GetDefinition(string key)
     {
         for (int i = 0; i < Definitions.Count; i++)

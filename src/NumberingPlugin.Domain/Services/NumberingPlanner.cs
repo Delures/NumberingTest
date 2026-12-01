@@ -17,6 +17,7 @@ public sealed class NumberingPlanner : INumberingPlanner
         _spatialSorter = spatialSorter;
     }
 
+    /// <inheritdoc/>
     public NumberingPlan BuildPlan(
         IReadOnlyList<ElementSnapshot> allCategoryElements,
         IReadOnlyList<ElementSnapshot> scopedElements,
@@ -113,6 +114,11 @@ public sealed class NumberingPlanner : INumberingPlanner
             skippedCount);
     }
 
+    /// <summary>
+    /// Планирует номер одного элемента: рендерит значение по шаблону и инкрементирует счетчик
+    /// (слот расходуется даже для элементов только для чтения), затем разбирает конфликт с номерами вне охвата
+    /// согласно выбранному режиму. Сравнение конфликтов — без учета регистра, «не изменилось» — с учетом (Ordinal).
+    /// </summary>
     private static PlannedElementNumber PlanSingleElement(
         ElementSnapshot element,
         NumberingTemplate template,
@@ -168,6 +174,10 @@ public sealed class NumberingPlanner : INumberingPlanner
             Array.Empty<long>());
     }
 
+    /// <summary>
+    /// Группирует элементы по уровням и задает порядок обхода групп:
+    /// сначала имеющие уровень (по возрастанию отметки), затем без уровня; при равной отметке — по имени (OrdinalIgnoreCase).
+    /// </summary>
     private static List<LevelGroup> GroupAndOrderLevels(IReadOnlyList<ElementSnapshot> scopedElements)
     {
         var map = new Dictionary<LevelGroupKey, LevelGroup>();
@@ -216,8 +226,10 @@ public sealed class NumberingPlanner : INumberingPlanner
         return groups;
     }
 
+    /// <summary>Ключ группировки: элементы одного уровня имеют одинаковую тройку (наличие уровня, Id уровня, отображаемое имя).</summary>
     private readonly record struct LevelGroupKey(bool HasLevel, long? LevelId, string DisplayName);
 
+    /// <summary>Группа элементов одного уровня с отметкой для упорядочивания обхода.</summary>
     private sealed record LevelGroup(
         bool HasLevel,
         double? ElevationMm,

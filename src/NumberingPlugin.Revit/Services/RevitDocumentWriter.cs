@@ -8,6 +8,11 @@ using NumberingPlugin.Revit.Compatibility;
 
 namespace NumberingPlugin.Revit.Services;
 
+/// <summary>
+/// Записывает нумерацию в модель одной транзакцией: с проверками worksharing (занятость элементов),
+/// подавлением предупреждений Revit и повторным чтением категории после записи.
+/// Вызывается только из основного потока Revit — через <see cref="RevitExternalEventQueue"/>.
+/// </summary>
 internal sealed class RevitDocumentWriter
 {
     private readonly RevitCategoryRegistry _categoryRegistry;
@@ -19,6 +24,19 @@ internal sealed class RevitDocumentWriter
         _reader = reader;
     }
 
+    /// <summary>
+    /// Основной сценарий записи. Порядок:
+    /// 1. Страж-проверки до транзакции: нет/не поддерживается документ → отмена; активный документ
+    ///    сменился (Key ≠ ExpectedDocument) → отмена для защиты модели.
+    /// 2. Пре-фильтр элементов: удален, устарел/удален в центральной модели, занят другим пользователем,
+    ///    параметр отсутствует или только для чтения — все в <c>Skipped</c> с причиной; пригодные —
+    ///    пакетный CheckoutElements в worksharing-модели.
+    /// 3. Транзакция «Нумерация элементов» с RevitFailuresPreprocessor: повторная проверка занятости
+    ///    и доступности параметра; значение, равное текущему, не пишется (UnchangedCount);
+    ///    отказ Set() или исключение — в Skipped, остальные — в UpdatedCount.
+    /// 4. Перечитывание категории через Reader — UI сразу получает актуальные значения.
+    /// Предупреждения Revit подавляются препроцессором и возвращаются агрегированно в SuppressedWarnings.
+    /// </summary>
     public ApplyWithReloadResult Apply(UIApplication uiApp, NumberingApplyRequest request)
     {
         var sw = Stopwatch.StartNew();
@@ -218,6 +236,7 @@ internal sealed class RevitDocumentWriter
         return new ApplyWithReloadResult(applyResult, reloaded);
     }
 
+    /// <summary>Имя владельца элемента в worksharing-модели для сообщения о пропуске; при сбое запроса — общая формулировка.</summary>
     private static string GetOwnerName(Document doc, ElementId elemId)
     {
         try

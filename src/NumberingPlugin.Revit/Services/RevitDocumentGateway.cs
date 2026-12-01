@@ -3,6 +3,12 @@ using NumberingPlugin.Application.Models;
 
 namespace NumberingPlugin.Revit.Services;
 
+/// <summary>
+/// Реализация <see cref="IRevitDocumentGateway"/> — фасад над Reader/Writer.
+/// Каждый метод передает делегат в <see cref="RevitExternalEventQueue.RunAsync{T}(Func{UIApplication, T}, CancellationToken)"/>,
+/// который исполняет его в основном потоке Revit и возвращает Task: UI-поток асинхронно ждет результат,
+/// не нарушая правило «Revit API только из основного потока».
+/// </summary>
 internal sealed class RevitDocumentGateway : IRevitDocumentGateway
 {
     private readonly RevitExternalEventQueue _eventQueue;
@@ -19,12 +25,15 @@ internal sealed class RevitDocumentGateway : IRevitDocumentGateway
         _writer = writer;
     }
 
+    /// <inheritdoc />
     public Task<DocumentStatus> GetDocumentStatusAsync(CancellationToken ct = default) =>
         _eventQueue.RunAsync(uiApp => _reader.GetDocumentStatus(uiApp), ct);
 
+    /// <inheritdoc />
     public Task<CategoryLoadResult> LoadCategoryAsync(string categoryKey, CancellationToken ct = default) =>
         _eventQueue.RunAsync(uiApp => _reader.ReadCategory(uiApp, categoryKey), ct);
 
+    /// <inheritdoc />
     public Task<ApplyWithReloadResult> ApplyNumberingAsync(NumberingApplyRequest request, CancellationToken ct = default) =>
         _eventQueue.RunAsync(uiApp => _writer.Apply(uiApp, request), ct);
 }

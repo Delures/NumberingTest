@@ -20,6 +20,7 @@ internal sealed class RevitExternalEventQueue : IExternalEventHandler, IDisposab
         _logger = logger;
     }
 
+    /// <summary>Создает экземпляр ExternalEvent; вызывается один раз при старте плагина (PluginHost.Start).</summary>
     public void Initialize()
     {
         if (_externalEvent is null)
@@ -28,6 +29,13 @@ internal sealed class RevitExternalEventQueue : IExternalEventHandler, IDisposab
         }
     }
 
+    /// <summary>
+    /// Ставит работу в очередь и поднимает ExternalEvent; возвращает Task, который завершится
+    /// в основном потоке Revit. TCS создан с RunContinuationsAsynchronously — продолжения вызывающей
+    /// стороны не выполняются синхронно внутри Revit-потока. Отмена проверяется дважды: до постановки
+    /// в очередь и в момент исполнения. Если Revit отклонил Raise (выход из приложения, модальная
+    /// блокировка), Task завершается исключением.
+    /// </summary>
     public Task<T> RunAsync<T>(Func<UIApplication, T> work, CancellationToken ct = default)
     {
         if (_disposed || _externalEvent is null)
@@ -70,6 +78,10 @@ internal sealed class RevitExternalEventQueue : IExternalEventHandler, IDisposab
         return tcs.Task;
     }
 
+    /// <summary>
+    /// Callback IExternalEventHandler — вызывается Revit в основном потоке: исполняет всю накопленную
+    /// очередь. Необработанная ошибка логируется и не прерывает остальные задачи.
+    /// </summary>
     public void Execute(UIApplication app)
     {
         while (_queue.TryDequeue(out var work))
@@ -85,8 +97,10 @@ internal sealed class RevitExternalEventQueue : IExternalEventHandler, IDisposab
         }
     }
 
+    /// <summary>Имя обработчика — отображается в диагностике ExternalEvent Revit.</summary>
     public string GetName() => "NumberingPluginExternalEventHandler";
 
+    /// <summary>Помечает очередь остановленной, сбрасывает накопленные работы и освобождает ExternalEvent.</summary>
     public void Dispose()
     {
         _disposed = true;

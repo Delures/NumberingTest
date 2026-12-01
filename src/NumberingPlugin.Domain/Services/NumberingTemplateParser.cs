@@ -9,6 +9,10 @@ namespace NumberingPlugin.Domain.Services;
 /// </summary>
 public sealed class NumberingTemplateParser : ITemplateParser
 {
+    /// <summary>
+    /// Разбирает шаблон посимвольно и накапливает все найденные ошибки (не только первую).
+    /// </summary>
+    /// <inheritdoc/>
     public TemplateValidationResult Parse(string? pattern)
     {
         var errors = new List<string>();

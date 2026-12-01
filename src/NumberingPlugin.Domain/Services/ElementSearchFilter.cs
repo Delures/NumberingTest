@@ -7,6 +7,12 @@ namespace NumberingPlugin.Domain.Services;
 /// </summary>
 public static class ElementSearchFilter
 {
+    /// <summary>
+    /// Оставляет элементы, у которых Id, имя, отображаемое имя уровня или текущее значение содержат подстроку запроса.
+    /// </summary>
+    /// <param name="elements">Исходный список элементов.</param>
+    /// <param name="searchText">Строка поиска (пробелы по краям отбрасываются); null/пустая — возвращается исходный список.</param>
+    /// <returns>Отфильтрованный список; сравнение без учета регистра.</returns>
     public static IReadOnlyList<ElementSnapshot> Filter(
         IReadOnlyList<ElementSnapshot> elements,
         string? searchText)

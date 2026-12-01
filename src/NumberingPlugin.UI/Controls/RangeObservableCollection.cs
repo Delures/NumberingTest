@@ -12,6 +12,10 @@ public sealed class RangeObservableCollection<T> : ObservableCollection<T>
 {
     private bool _suppressNotifications;
 
+    /// <summary>
+    /// Заменяет все содержимое за один проход: во время заполнения уведомления подавляются,
+    /// затем поднимается единственный Reset — DataGrid перерисовывается однократно.
+    /// </summary>
     public void ReplaceAll(IEnumerable<T> items)
     {
         _suppressNotifications = true;
@@ -33,6 +37,7 @@ public sealed class RangeObservableCollection<T> : ObservableCollection<T>
         OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Reset));
     }
 
+    /// <summary>Пропускает уведомление CollectionChanged, пока идет пакетное заполнение.</summary>
     protected override void OnCollectionChanged(NotifyCollectionChangedEventArgs e)
     {
         if (!_suppressNotifications)
@@ -41,6 +46,7 @@ public sealed class RangeObservableCollection<T> : ObservableCollection<T>
         }
     }
 
+    /// <summary>Пропускает уведомление PropertyChanged, пока идет пакетное заполнение.</summary>
     protected override void OnPropertyChanged(PropertyChangedEventArgs e)
     {
         if (!_suppressNotifications)

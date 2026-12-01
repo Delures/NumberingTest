@@ -2,14 +2,29 @@ using NumberingPlugin.Domain.Models;
 
 namespace NumberingPlugin.Application.Models;
 
+/// <summary>
+/// Настройки плагина, сохраняемые между сеансами (JSON в пользовательском профиле).
+/// </summary>
 public sealed class PluginSettings
 {
+    /// <summary>Ключ последней выбранной категории — восстанавливается при следующем запуске.</summary>
     public string LastCategoryKey { get; set; } = "Doors";
+
+    /// <summary>Выбранный режим разрешения конфликтов нумерации.</summary>
     public ConflictResolutionMode ConflictResolutionMode { get; set; } = ConflictResolutionMode.SkipConflictingElements;
+
+    /// <summary>Допуск кластеризации элементов в полосу ряда, мм (по умолчанию 500).</summary>
     public double RowToleranceMm { get; set; } = 500.0;
+
+    /// <summary>Стартовое значение счетчика нумерации на каждом уровне (по умолчанию 1).</summary>
     public int StartNumber { get; set; } = 1;
+
+    /// <summary>Настройки отдельных категорий (ключ категории → настройки); ключи сравниваются без учета регистра.</summary>
     public Dictionary<string, CategorySettings> Categories { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>
+    /// Создает глубокую копию настроек — чтобы правки в UI не меняли сохраненный экземпляр до Apply.
+    /// </summary>
     public PluginSettings Clone()
     {
         var copy = new PluginSettings

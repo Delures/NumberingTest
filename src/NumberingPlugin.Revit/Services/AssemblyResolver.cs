@@ -12,6 +12,7 @@ internal static class AssemblyResolver
     private static int _registered;
     private static string _pluginDirectory = string.Empty;
 
+    /// <summary>Регистрирует обработчик AssemblyResolve ровно один раз (защита Interlocked) и запоминает каталог плагина.</summary>
     public static void Register()
     {
         if (Interlocked.Exchange(ref _registered, 1) != 0)
@@ -23,6 +24,7 @@ internal static class AssemblyResolver
         AppDomain.CurrentDomain.AssemblyResolve += OnAssemblyResolve;
     }
 
+    /// <summary>Снимает обработчик AssemblyResolve; если регистрации не было — ничего не делает.</summary>
     public static void Unregister()
     {
         if (Interlocked.Exchange(ref _registered, 0) == 0)
@@ -33,6 +35,10 @@ internal static class AssemblyResolver
         AppDomain.CurrentDomain.AssemblyResolve -= OnAssemblyResolve;
     }
 
+    /// <summary>
+    /// Ищет запрошенную сборку по имени в каталоге плагина и грузит LoadFrom.
+    /// Если файла нет — возвращает null, и поиск продолжается стандартным механизмом AppDomain.
+    /// </summary>
     private static Assembly? OnAssemblyResolve(object? sender, ResolveEventArgs args)
     {
         if (string.IsNullOrEmpty(_pluginDirectory))

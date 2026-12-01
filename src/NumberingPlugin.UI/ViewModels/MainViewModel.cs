@@ -10,6 +10,11 @@ using NumberingPlugin.UI.Models;
 
 namespace NumberingPlugin.UI.ViewModels;
 
+/// <summary>
+/// ViewModel главного окна: координирует состояние UI, пересчет плана нумерации с дебаунсом
+/// и реакции на события Revit (документ, выделение). Тяжелые вычисления уходят в Task.Run,
+/// а все изменения свойств — через UI-поток (PostToUi), т.к. события Revit приходят из его потока.
+/// </summary>
 public sealed partial class MainViewModel : ObservableObject, IDisposable
 {
     private readonly NumberingApplicationService _appService;
@@ -22,104 +27,153 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private DocumentIdentity? _currentDocument;
     private IReadOnlyList<ElementSnapshot> _allElements = Array.Empty<ElementSnapshot>();
     private HashSet<long> _allElementIds = new();
+    /// <summary>Сырое выделение Revit — Id всех выделенных элементов, независимо от категории.</summary>
     private HashSet<long> _rawModelSelectionIds = new();
+    /// <summary>Пересечение сырого выделения с текущей категорией — только оно влияет на охват плана.</summary>
     private List<long> _selectedInCategoryIds = new();
     private NumberingPlan _currentPlan = new(Array.Empty<PlannedElementNumber>(), 0, 0, 0, 0);
     private ApplyResult? _lastApplyResult;
     private CancellationTokenSource? _recomputeCts;
     private CancellationTokenSource? _loadCts;
+    /// <summary>Глушит partial-хуки при программной установке свойств (восстановление настроек, сброс флагов), чтобы не запускать лишние пересчеты и сохранения.</summary>
     private bool _suppressSideEffects;
     private bool _isInitialized;
 
+    /// <summary>Запись в Revit завершена с пропусками — окно (MainWindow) автоматически показывает сводку.</summary>
     public event EventHandler<ApplyResult>? ApplyCompleted;
+
+    /// <summary>Пользователь запросил сводку кнопкой — окно показывает ApplySummaryWindow.</summary>
     public event EventHandler<ApplyResult>? SummaryRequested;
+
+    /// <summary>Сообщение об ошибке для показа пользователю (MessageBox в MainWindow).</summary>
     public event EventHandler<string>? ErrorNotification;
 
+    /// <summary>Список категорий нумерации из реестра (для выпадающего списка).</summary>
     public IReadOnlyList<CategoryDescriptor> Categories { get; }
+
+    /// <summary>Варианты режима разрешения конфликтов (для выпадающего списка).</summary>
     public IReadOnlyList<ConflictModeOption> ConflictModes { get; }
+
+    /// <summary>Строки таблицы элементов; заменяются пакетно при каждом пересчете плана.</summary>
     public RangeObservableCollection<ElementRowViewModel> Rows { get; } = new();
 
+    /// <summary>Текущая категория; при смене сохраняет шаблон прежней, подставляет новый и перезагружает элементы.</summary>
     [ObservableProperty]
     private CategoryDescriptor _selectedCategory;
 
+    /// <summary>Текст шаблона нумерации (например «{Level}-{N}»); при каждом изменении валидируется и запускает дебаунс-пересчет.</summary>
     [ObservableProperty]
     private string _templateText = string.Empty;
 
+    /// <summary>Ошибки валидации шаблона одной строкой; пусто, если шаблон корректен.</summary>
     [ObservableProperty]
     private string _templateErrorText = string.Empty;
 
+    /// <summary>true — шаблон невалиден; блокирует команду «Применить».</summary>
     [ObservableProperty]
     private bool _hasTemplateErrors;
 
+    /// <summary>Текст поиска по именам элементов; влияет на видимое множество и охват плана.</summary>
     [ObservableProperty]
     private string _searchText = string.Empty;
 
+    /// <summary>Допуск полосы ряда, мм (текст); некорректный ввод откатывается к значению из настроек.</summary>
     [ObservableProperty]
     private string _rowToleranceText = "500";
 
+    /// <summary>Стартовый номер последовательности (текст, &gt;= 1).</summary>
     [ObservableProperty]
     private string _startNumberText = "1";
 
+    /// <summary>Выбранный режим разрешения конфликтов нумерации.</summary>
     [ObservableProperty]
     private ConflictModeOption _selectedConflictMode;
 
+    /// <summary>«Игнорировать выделение»: при непустом выделении в модели охватом становится вся видимая таблица.</summary>
     [ObservableProperty]
     private bool _showAllOverride;
 
+    /// <summary>true — в выделении Revit есть элементы текущей категории (управляет видимостью кнопки сброса охвата).</summary>
     [ObservableProperty]
     private bool _hasSelectedInModel;
 
+    /// <summary>true — план посчитан для охвата «выделенные в модели».</summary>
     [ObservableProperty]
     private bool _isSelectionScopeActive;
 
+    /// <summary>Текстовое описание текущего охвата для шапки таблицы.</summary>
     [ObservableProperty]
     private string _scopeDescription = "Охват: все элементы в таблице";
 
+    /// <summary>Заголовок активного документа или «Нет активного документа».</summary>
     [ObservableProperty]
     private string _documentTitle = "Нет активного документа";
 
+    /// <summary>Причина неподдержки документа (.rfa, режим только для чтения).</summary>
     [ObservableProperty]
     private string _documentWarning = string.Empty;
 
+    /// <summary>true — показывать предупреждение о документе.</summary>
     [ObservableProperty]
     private bool _hasDocumentWarning;
 
+    /// <summary>true — документ открыт и поддерживается; условие доступности команды «Применить».</summary>
     [ObservableProperty]
     private bool _hasValidDocument;
 
+    /// <summary>Всего элементов категории в модели.</summary>
     [ObservableProperty]
     private int _totalCategoryCount;
 
+    /// <summary>Видимо элементов после фильтра/поиска.</summary>
     [ObservableProperty]
     private int _visibleCount;
 
+    /// <summary>Будет записано (план ToWriteCount).</summary>
     [ObservableProperty]
     private int _toWriteCount;
 
+    /// <summary>Конфликтов номеров в плане.</summary>
     [ObservableProperty]
     private int _conflictCount;
 
+    /// <summary>Пропущено элементов в плане.</summary>
     [ObservableProperty]
     private int _skippedCount;
 
+    /// <summary>Не требует изменения (номер уже верный).</summary>
     [ObservableProperty]
     private int _unchangedCount;
 
+    /// <summary>Текст в строке состояния.</summary>
     [ObservableProperty]
     private string _statusMessage = "Готово";
 
+    /// <summary>Идет фоновая операция (загрузка/запись); блокирует команды.</summary>
     [ObservableProperty]
     private bool _isBusy;
 
+    /// <summary>true — есть результат последнего применения (включает кнопку «Сводка»).</summary>
     [ObservableProperty]
     private bool _hasLastApplySummary;
 
+    /// <summary>true — в последнем применении были пропуски или подавленные предупреждения.</summary>
     [ObservableProperty]
     private bool _hasLastApplyWarningsOrSkips;
 
+    /// <summary>Надпись кнопки «Сводка»; при пропусках/предупреждениях дополняется их количеством.</summary>
     [ObservableProperty]
     private string _summaryButtonText = "Сводка";
 
+    /// <summary>
+    /// Создает ViewModel: захватывает SynchronizationContext UI-потока (события Revit приходят
+    /// из своего потока и пересылаются через PostToUi), загружает списки категорий и режимов
+    /// конфликтов, восстанавливает настройки (категория, шаблоны, допуск, стартовый номер, режим)
+    /// под _suppressSideEffects, валидирует шаблон и подписывается на события документов.
+    /// </summary>
+    /// <param name="appService">Оркестратор приложения (загрузка, план, запись, настройки).</param>
+    /// <param name="eventsSource">Источник событий Revit (документы, выделение).</param>
+    /// <param name="debounceMs">Задержка дебаунса пересчета плана после ввода, мс.</param>
     public MainViewModel(
         NumberingApplicationService appService,
         IDocumentEventsSource eventsSource,
@@ -161,18 +215,25 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         _eventsSource.SelectionChanged += OnSelectionChanged;
     }
 
+    /// <summary>Первая загрузка активной категории; вызывается один раз из MainWindow.Loaded.</summary>
     public async Task InitializeAsync()
     {
         _isInitialized = true;
         await ReloadActiveCategoryAsync();
     }
 
+    /// <summary>Переносит текущие значения UI в настройки и сохраняет их; вызывается при закрытии окна.</summary>
     public void PersistSettings()
     {
         UpdateSettingsFromUi();
         _appService.SaveSettings(_settings);
     }
 
+    /// <summary>
+    /// Смена категории: запоминает шаблон прежней категории в настройках, обновляет LastCategoryKey,
+    /// подставляет шаблон новой и сбрасывает «игнорировать выделение»; сохраняет настройки
+    /// и перезагружает элементы (если ViewModel уже инициализирована).
+    /// </summary>
     partial void OnSelectedCategoryChanged(CategoryDescriptor? oldValue, CategoryDescriptor newValue)
     {
         if (_suppressSideEffects)
@@ -201,6 +262,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         }
     }
 
+    /// <summary>Валидирует шаблон всегда (даже при подавлении), затем сохраняет его и ставит пересчет в дебаунс.</summary>
     partial void OnTemplateTextChanged(string value)
     {
         ValidateTemplateImmediate(value);
@@ -214,6 +276,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         ScheduleRecompute();
     }
 
+    /// <summary>Поиск изменился — дебаунс-пересчет видимого множества и плана.</summary>
     partial void OnSearchTextChanged(string value)
     {
         if (_suppressSideEffects)
@@ -224,6 +287,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         ScheduleRecompute();
     }
 
+    /// <summary>Допуск рядов изменился — копирует значение в настройки (некорректный ввод откатывается), сохраняет и ставит дебаунс-пересчет.</summary>
     partial void OnRowToleranceTextChanged(string value)
     {
         if (_suppressSideEffects)
@@ -236,6 +300,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         ScheduleRecompute();
     }
 
+    /// <summary>Стартовый номер изменился — как допуск рядов: настройки + сохранение + дебаунс-пересчет.</summary>
     partial void OnStartNumberTextChanged(string value)
     {
         if (_suppressSideEffects)
@@ -248,6 +313,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         ScheduleRecompute();
     }
 
+    /// <summary>Режим конфликтов изменился — сохраняет и пересчитывает план сразу (без дебаунса).</summary>
     partial void OnSelectedConflictModeChanged(ConflictModeOption value)
     {
         if (_suppressSideEffects)
@@ -260,6 +326,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         ScheduleRecompute(immediate: true);
     }
 
+    /// <summary>Флаг «игнорировать выделение» изменился — немедленный пересчет плана.</summary>
     partial void OnShowAllOverrideChanged(bool value)
     {
         if (_suppressSideEffects)
@@ -270,22 +337,27 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         ScheduleRecompute(immediate: true);
     }
 
+    /// <summary>Изменение любого из этих флагов влияет на CanExecute команд — обновляем их.</summary>
     partial void OnIsBusyChanged(bool value) => NotifyCommands();
     partial void OnHasValidDocumentChanged(bool value) => NotifyCommands();
     partial void OnHasTemplateErrorsChanged(bool value) => NotifyCommands();
 
+    /// <summary>Команда «Обновить»: перечитывает активную категорию из Revit.</summary>
     [RelayCommand]
     private async Task RefreshAsync()
     {
         await ReloadActiveCategoryAsync();
     }
 
+    /// <summary>Команда очистки поля поиска.</summary>
     [RelayCommand]
     private void ClearSearch()
     {
         SearchText = string.Empty;
     }
 
+    /// <summary>Допищает токен шаблона (кнопки-подсказки над полем) в конец текста шаблона.</summary>
+    /// <param name="token">Текст токена, например «{N}».</param>
     [RelayCommand]
     private void InsertToken(string? token)
     {
@@ -297,14 +369,17 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         TemplateText = (TemplateText ?? string.Empty) + token;
     }
 
+    /// <summary>Переключает режим «игнорировать выделение в модели».</summary>
     [RelayCommand]
     private void ToggleShowAll()
     {
         ShowAllOverride = !ShowAllOverride;
     }
 
+    /// <summary>«Сводка» доступна, когда не заняты и есть результат последнего применения.</summary>
     private bool CanOpenSummary() => !IsBusy && _lastApplyResult is not null;
 
+    /// <summary>Команда «Сводка»: поднимает SummaryRequested с последним результатом применения.</summary>
     [RelayCommand(CanExecute = nameof(CanOpenSummary))]
     private void OpenSummary()
     {
@@ -314,6 +389,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         }
     }
 
+    /// <summary>«Применить» доступно: не заняты, документ валиден, шаблон без ошибок, есть что записывать.</summary>
     private bool CanApply() =>
         !IsBusy
         && HasValidDocument
@@ -321,6 +397,14 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         && _currentDocument is not null
         && _currentPlan.ToWriteCount > 0;
 
+    /// <summary>
+    /// Команда «Применить»: записывает текущий план в Revit через сервис приложения.
+    /// При неудаче показывает причину и перезагружает категорию (состояние могло разойтись).
+    /// При успехе подменяет данные перечитанными из модели, пересчитывает план, обновляет
+    /// надпись «Сводка» и статус; при наличии пропусков поднимает ApplyCompleted (окно сводки
+    /// открывается автоматически). Ожидаемый документ передается в запрос — если пользователь
+    /// успел переключиться, запись отклоняется стражем в Writer.
+    /// </summary>
     [RelayCommand(CanExecute = nameof(CanApply))]
     private async Task ApplyAsync()
     {
@@ -389,6 +473,12 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         }
     }
 
+    /// <summary>
+    /// Загружает элементы активной категории из Revit и пересчитывает план.
+    /// Предыдущая незавершенная загрузка отменяется; IsBusy сбрасывается только «своим» CTS
+    /// (проверка ReferenceEquals) — иначе параллельная загрузка погасила бы индикатор новой.
+    /// OperationCanceledException — штатная отмена более свежим запросом, не ошибка.
+    /// </summary>
     public async Task ReloadActiveCategoryAsync()
     {
         _loadCts?.Cancel();
@@ -433,6 +523,11 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         }
     }
 
+    /// <summary>
+    /// Применяет результат загрузки: обновляет статус документа; при неактивном/неподдерживаемом
+    /// документе очищает все данные; иначе кеширует снапшоты, множество Id категории
+    /// и сырое выделение Revit, обновляет пересечение выделения с категорией.
+    /// </summary>
     private void ApplyLoadedCategory(CategoryLoadResult loadResult)
     {
         UpdateDocumentStatus(loadResult.DocumentStatus);
@@ -455,6 +550,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         TotalCategoryCount = _allElements.Count;
     }
 
+    /// <summary>Пересекает сырое выделение Revit с Id текущей категории: на охват плана влияют только «свои» элементы.</summary>
     private void RefreshSelectedInCategory()
     {
         if (_rawModelSelectionIds.Count == 0 || _allElementIds.Count == 0)
@@ -477,6 +573,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         HasSelectedInModel = list.Count > 0;
     }
 
+    /// <summary>Обновляет отображаемые свойства документа: заголовок, валидность, текст предупреждения.</summary>
     private void UpdateDocumentStatus(DocumentStatus status)
     {
         _currentDocument = status.Document;
@@ -486,6 +583,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         HasDocumentWarning = !string.IsNullOrWhiteSpace(DocumentWarning);
     }
 
+    /// <summary>Полный сброс кешированного состояния модели: снапшоты, план, строки, счетчики, сводка (документ закрыт или не поддерживается).</summary>
     private void ClearData()
     {
         _allElements = Array.Empty<ElementSnapshot>();
@@ -509,6 +607,10 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         NotifyCommands();
     }
 
+    /// <summary>
+    /// Планирует пересчет плана с дебаунсом: отменяет предыдущий отложенный пересчет и запускает новый.
+    /// immediate=true — без задержки (смена выделения, режима конфликтов, охвата).
+    /// </summary>
     private void ScheduleRecompute(bool immediate = false)
     {
         _recomputeCts?.Cancel();
@@ -519,6 +621,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         _ = DebounceAndRecomputeAsync(immediate ? 0 : _debounceMs, cts.Token);
     }
 
+    /// <summary>Выжидает задержку дебаунса (отменяется более новым вводом) и запускает пересчет.</summary>
     private async Task DebounceAndRecomputeAsync(int delayMs, CancellationToken ct)
     {
         try
@@ -539,6 +642,12 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         }
     }
 
+    /// <summary>
+    /// Пересчитывает план вне UI-потока (Task.Run): снимает слепок всех входных параметров,
+    /// вызывает ComputePlan и строит строки таблицы. Результат публикуется только если токен
+    /// не отменен: строки заменяются пакетно, обновляются счетчики и описание охвата
+    /// («выбрано в модели» / «видимые в таблице» / то же с пометкой о сброшенном выделении).
+    /// </summary>
     private async Task RecomputePlanNowAsync(CancellationToken ct)
     {
         var allElements = _allElements;
@@ -604,6 +713,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         NotifyCommands();
     }
 
+    /// <summary>Синхронно валидирует шаблон: ошибки — в TemplateErrorText одной строкой и в HasTemplateErrors.</summary>
     private void ValidateTemplateImmediate(string? template)
     {
         var validation = _appService.ValidateTemplate(template);
@@ -611,6 +721,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         TemplateErrorText = validation.IsValid ? string.Empty : string.Join(" ", validation.Errors);
     }
 
+    /// <summary>Копирует текущие значения UI (категория, режим конфликтов, допуск, стартовый номер, шаблон) в объект настроек.</summary>
     private void UpdateSettingsFromUi()
     {
         _settings.LastCategoryKey = SelectedCategory.Key;
@@ -620,6 +731,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         _settings.Categories[SelectedCategory.Key] = new CategorySettings { Template = TemplateText };
     }
 
+    /// <summary>Ищет опцию списка по доменному режиму; неизвестное значение — первая опция («Пропускать конфликтующие»).</summary>
     private ConflictModeOption FindConflictOption(ConflictResolutionMode mode)
     {
         for (int i = 0; i < ConflictModes.Count; i++)
@@ -633,6 +745,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         return ConflictModes[0];
     }
 
+    /// <summary>Парсит допуск рядов: запятая заменяется точкой, InvariantCulture; невалидное или отрицательное значение — fallback.</summary>
     private static double ParseToleranceOrDefault(string? raw, double fallback)
     {
         if (double.TryParse(raw?.Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out double parsed)
@@ -644,6 +757,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         return fallback;
     }
 
+    /// <summary>Парсит стартовый номер: невалидное значение или &lt; 1 — fallback.</summary>
     private static int ParseStartNumberOrDefault(string? raw, int fallback)
     {
         if (int.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsed)
@@ -655,12 +769,18 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         return fallback;
     }
 
+    /// <summary>Обновляет доступность команд «Применить» и «Сводка» (CanExecute зависит от нескольких свойств сразу).</summary>
     private void NotifyCommands()
     {
         ApplyCommand.NotifyCanExecuteChanged();
         OpenSummaryCommand.NotifyCanExecuteChanged();
     }
 
+    /// <summary>
+    /// Событие Revit (из потока Revit): неподдерживаемый/закрытый документ — очистка данных;
+    /// переключение на другой документ — сброс «игнорировать выделение» и полная перезагрузка категории.
+    /// Смена вида в том же документе данных не трогает.
+    /// </summary>
     private void OnActiveDocumentChanged(object? sender, DocumentStatus status)
     {
         PostToUi(() =>
@@ -685,6 +805,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         });
     }
 
+    /// <summary>Закрывается активный документ — сбрасываем данные и показываем «Активный документ закрыт.» (чужой документ игнорируется).</summary>
     private void OnDocumentClosing(object? sender, DocumentIdentity closingDoc)
     {
         PostToUi(() =>
@@ -699,6 +820,11 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         });
     }
 
+    /// <summary>
+    /// Выделение Revit изменилось (событие доступно в Revit 2023+): обновляет пересечение с категорией;
+    /// если появились «свои» выделенные — сбрасывает «игнорировать выделение» (пользователь явно
+    /// выбрал элементы), затем немедленный пересчет плана. До инициализации и без валидного документа — игнорируется.
+    /// </summary>
     private void OnSelectionChanged(object? sender, IReadOnlyCollection<long> selectedIds)
     {
         PostToUi(() =>
@@ -722,6 +848,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         });
     }
 
+    /// <summary>Исполняет действие в UI-потоке: напрямую, если уже в нем, иначе через SynchronizationContext, захваченный в конструкторе.</summary>
     private void PostToUi(Action action)
     {
         if (_uiContext is null || Thread.CurrentThread.ManagedThreadId == _uiThreadId)
@@ -734,6 +861,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         }
     }
 
+    /// <summary>Отписывается от событий документов и отменяет незавершенные загрузки/пересчеты.</summary>
     public void Dispose()
     {
         _eventsSource.ActiveDocumentChanged -= OnActiveDocumentChanged;
