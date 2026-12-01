@@ -37,7 +37,6 @@ public sealed class ElementRowViewModel
             PlannedElementStatus.Unchanged => "Без изменений",
             PlannedElementStatus.ConflictSkipped => "Конфликт (пропуск)",
             PlannedElementStatus.ConflictAllowed => "Конфликт (дубликат)",
-            PlannedElementStatus.AutoShifted => "Автосдвиг",
             PlannedElementStatus.ReadOnlySkipped => "Недоступен",
             _ => string.Empty
         };

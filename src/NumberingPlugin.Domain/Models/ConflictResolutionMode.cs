@@ -11,12 +11,7 @@ public enum ConflictResolutionMode
     SkipConflictingElements = 0,
 
     /// <summary>
-    /// Автоматически пропускать уже занятые номера (сдвигать счетчик вперед).
+    /// Записать вычисленные номера несмотря на совпадения (разрешить дублирование).
     /// </summary>
-    SkipOccupiedNumbers = 1,
-
-    /// <summary>
-    /// Записать вычисленные номера несмотря на совпадения (разрешить дубликаты).
-    /// </summary>
-    AllowDuplicates = 2
+    AllowDuplicates = 1
 }

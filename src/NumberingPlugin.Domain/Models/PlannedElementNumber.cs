@@ -10,6 +10,5 @@ public sealed record PlannedElementNumber(
 {
     public bool ShouldWrite =>
         Status is PlannedElementStatus.WillUpdate
-            or PlannedElementStatus.ConflictAllowed
-            or PlannedElementStatus.AutoShifted;
+            or PlannedElementStatus.ConflictAllowed;
 }

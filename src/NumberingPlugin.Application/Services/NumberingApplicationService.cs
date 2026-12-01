@@ -143,7 +143,7 @@ public sealed class NumberingApplicationService
                     false,
                     Array.Empty<long>()));
             }
-            plan = new NumberingPlan(fallbackItems, 0, visibleElements.Count, 0, 0, 0);
+            plan = new NumberingPlan(fallbackItems, 0, visibleElements.Count, 0, 0);
         }
 
         sw.Stop();

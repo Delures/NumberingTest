@@ -5,5 +5,4 @@ public sealed record NumberingPlan(
     int ToWriteCount,
     int UnchangedCount,
     int ConflictCount,
-    int SkippedCount,
-    int AutoShiftedCount);
+    int SkippedCount);

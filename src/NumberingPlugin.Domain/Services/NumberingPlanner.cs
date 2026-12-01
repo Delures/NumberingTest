@@ -27,7 +27,7 @@ public sealed class NumberingPlanner : INumberingPlanner
     {
         if (scopedElements.Count == 0)
         {
-            return new NumberingPlan(Array.Empty<PlannedElementNumber>(), 0, 0, 0, 0, 0);
+            return new NumberingPlan(Array.Empty<PlannedElementNumber>(), 0, 0, 0, 0);
         }
 
         var scopedIds = new HashSet<long>();
@@ -57,13 +57,11 @@ public sealed class NumberingPlanner : INumberingPlanner
 
         var levelGroups = GroupAndOrderLevels(scopedElements);
         var plannedItems = new List<PlannedElementNumber>(scopedElements.Count);
-        var assignedInPlan = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         int toWriteCount = 0;
         int unchangedCount = 0;
         int conflictCount = 0;
         int skippedCount = 0;
-        int autoShiftedCount = 0;
         int initialCounter = Math.Max(1, startNumber);
 
         for (int g = 0; g < levelGroups.Count; g++)
@@ -80,7 +78,6 @@ public sealed class NumberingPlanner : INumberingPlanner
                     template,
                     conflictMode,
                     outsideOccupied,
-                    assignedInPlan,
                     ref counter);
 
                 plannedItems.Add(planned);
@@ -101,17 +98,6 @@ public sealed class NumberingPlanner : INumberingPlanner
                         skippedCount++;
                         conflictCount++;
                         break;
-                    case PlannedElementStatus.AutoShifted:
-                        if (!string.Equals(planned.PlannedValue, element.CurrentValue, StringComparison.Ordinal))
-                        {
-                            toWriteCount++;
-                        }
-                        else
-                        {
-                            unchangedCount++;
-                        }
-                        autoShiftedCount++;
-                        break;
                     case PlannedElementStatus.ReadOnlySkipped:
                         skippedCount++;
                         break;
@@ -124,8 +110,7 @@ public sealed class NumberingPlanner : INumberingPlanner
             toWriteCount,
             unchangedCount,
             conflictCount,
-            skippedCount,
-            autoShiftedCount);
+            skippedCount);
     }
 
     private static PlannedElementNumber PlanSingleElement(
@@ -133,7 +118,6 @@ public sealed class NumberingPlanner : INumberingPlanner
         NumberingTemplate template,
         ConflictResolutionMode conflictMode,
         Dictionary<string, List<long>> outsideOccupied,
-        HashSet<string> assignedInPlan,
         ref int counter)
     {
         if (element.IsParameterReadOnly)
@@ -150,59 +134,7 @@ public sealed class NumberingPlanner : INumberingPlanner
                 $"{reason} (пропущен слот {slotCandidate})");
         }
 
-        if (conflictMode == ConflictResolutionMode.SkipOccupiedNumbers)
-        {
-            var skippedOccupiedIds = new List<long>();
-            bool shifted = false;
-            string candidate = template.Format(element.TemplateLevelName, counter);
-
-            while (outsideOccupied.TryGetValue(candidate, out var ids) || assignedInPlan.Contains(candidate))
-            {
-                shifted = true;
-                if (ids is not null)
-                {
-                    for (int k = 0; k < ids.Count; k++)
-                    {
-                        if (!skippedOccupiedIds.Contains(ids[k]))
-                        {
-                            skippedOccupiedIds.Add(ids[k]);
-                        }
-                    }
-                }
-
-                counter++;
-                candidate = template.Format(element.TemplateLevelName, counter);
-            }
-
-            assignedInPlan.Add(candidate);
-            counter++;
-
-            if (shifted)
-            {
-                string? note = skippedOccupiedIds.Count > 0
-                    ? $"Автосдвиг: пропущены занятые номера (ID вне охвата: {string.Join(", ", skippedOccupiedIds)})"
-                    : "Автосдвиг: пропущен дубликат внутри плана";
-
-                return new PlannedElementNumber(
-                    element,
-                    candidate,
-                    PlannedElementStatus.AutoShifted,
-                    false,
-                    skippedOccupiedIds,
-                    note);
-            }
-
-            bool isSame = string.Equals(element.CurrentValue, candidate, StringComparison.Ordinal);
-            return new PlannedElementNumber(
-                element,
-                candidate,
-                isSame ? PlannedElementStatus.Unchanged : PlannedElementStatus.WillUpdate,
-                false,
-                Array.Empty<long>());
-        }
-
         string plannedValue = template.Format(element.TemplateLevelName, counter);
-        assignedInPlan.Add(plannedValue);
         counter++;
 
         if (outsideOccupied.TryGetValue(plannedValue, out var conflictIds))

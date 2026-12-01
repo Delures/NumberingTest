@@ -6,6 +6,5 @@ public enum PlannedElementStatus
     WillUpdate = 1,
     ConflictSkipped = 2,
     ConflictAllowed = 3,
-    AutoShifted = 4,
-    ReadOnlySkipped = 5
+    ReadOnlySkipped = 4
 }

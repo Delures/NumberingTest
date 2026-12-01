@@ -59,16 +59,7 @@ public sealed class NumberingPlannerTests
         Assert.Equal(99L, Assert.Single(skipPlan.Items[0].ConflictingOutsideElementIds));
         Assert.Equal(PlannedElementStatus.WillUpdate, skipPlan.Items[1].Status);
 
-        // 2. SkipOccupiedNumbers (auto-shift)
-        var shiftPlan = _planner.BuildPlan(all, scoped, template, ConflictResolutionMode.SkipOccupiedNumbers);
-        Assert.Equal(0, shiftPlan.ConflictCount);
-        Assert.Equal(1, shiftPlan.AutoShiftedCount);
-        Assert.Equal(2, shiftPlan.ToWriteCount);
-        Assert.Equal("Д-L1-002", shiftPlan.Items[0].PlannedValue);
-        Assert.Equal(PlannedElementStatus.AutoShifted, shiftPlan.Items[0].Status);
-        Assert.Equal("Д-L1-003", shiftPlan.Items[1].PlannedValue);
-
-        // 3. AllowDuplicates
+        // 2. AllowDuplicates
         var allowPlan = _planner.BuildPlan(all, scoped, template, ConflictResolutionMode.AllowDuplicates);
         Assert.Equal(1, allowPlan.ConflictCount);
         Assert.Equal(2, allowPlan.ToWriteCount);

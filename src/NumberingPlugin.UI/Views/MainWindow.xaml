@@ -317,9 +317,6 @@
                         <DataTrigger Binding="{Binding Status}" Value="{x:Static models:PlannedElementStatus.ReadOnlySkipped}">
                             <Setter Property="Background" Value="#FFFBEB" />
                         </DataTrigger>
-                        <DataTrigger Binding="{Binding Status}" Value="{x:Static models:PlannedElementStatus.AutoShifted}">
-                            <Setter Property="Background" Value="#EFF6FF" />
-                        </DataTrigger>
                     </Style.Triggers>
                 </Style>
             </DataGrid.RowStyle>

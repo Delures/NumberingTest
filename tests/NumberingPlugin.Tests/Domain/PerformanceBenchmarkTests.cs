@@ -40,7 +40,7 @@ public sealed class PerformanceBenchmarkTests
         var planner = new NumberingPlanner(new RowClusterSpatialSorter());
 
         // Warmup JIT
-        _ = planner.BuildPlan(elements.Take(200).ToList(), elements.Take(100).ToList(), template, ConflictResolutionMode.SkipOccupiedNumbers);
+        _ = planner.BuildPlan(elements.Take(200).ToList(), elements.Take(100).ToList(), template, ConflictResolutionMode.SkipConflictingElements);
         _ = ElementSearchFilter.Filter(elements.Take(200).ToList(), "ДГ-05");
 
         var swSearch = Stopwatch.StartNew();
@@ -52,12 +52,12 @@ public sealed class PerformanceBenchmarkTests
         swPlanAll.Stop();
 
         var swPlanSubset = Stopwatch.StartNew();
-        var planSubset = planner.BuildPlan(elements, filtered, template, ConflictResolutionMode.SkipOccupiedNumbers, 500.0);
+        var planSubset = planner.BuildPlan(elements, filtered, template, ConflictResolutionMode.SkipConflictingElements, 500.0);
         swPlanSubset.Stop();
 
         _output.WriteLine($"Search (15k -> {filtered.Count}): {swSearch.ElapsedMilliseconds} ms");
         _output.WriteLine($"Plan All (15k): {swPlanAll.ElapsedMilliseconds} ms");
-        _output.WriteLine($"Plan Filtered + Conflict AutoShift ({filtered.Count} vs 15k): {swPlanSubset.ElapsedMilliseconds} ms");
+        _output.WriteLine($"Plan Filtered + Outside Conflict Check ({filtered.Count} vs 15k): {swPlanSubset.ElapsedMilliseconds} ms");
 
         Assert.Equal(totalCount, planAll.Items.Count);
         Assert.True(planSubset.Items.Count > 0);

@@ -26,7 +26,7 @@ public sealed class JsonSettingsRepositoryTests : IDisposable
         var settings = new PluginSettings
         {
             LastCategoryKey = "Rooms",
-            ConflictResolutionMode = ConflictResolutionMode.SkipOccupiedNumbers,
+            ConflictResolutionMode = ConflictResolutionMode.AllowDuplicates,
             RowToleranceMm = 750,
             StartNumber = 10,
             Categories =
@@ -40,7 +40,7 @@ public sealed class JsonSettingsRepositoryTests : IDisposable
         var loaded = repo.Load();
 
         Assert.Equal("Rooms", loaded.LastCategoryKey);
-        Assert.Equal(ConflictResolutionMode.SkipOccupiedNumbers, loaded.ConflictResolutionMode);
+        Assert.Equal(ConflictResolutionMode.AllowDuplicates, loaded.ConflictResolutionMode);
         Assert.Equal(750, loaded.RowToleranceMm);
         Assert.Equal(10, loaded.StartNumber);
         Assert.Equal("П-{Уровень}.{N:00}", loaded.Categories["rooms"].Template);

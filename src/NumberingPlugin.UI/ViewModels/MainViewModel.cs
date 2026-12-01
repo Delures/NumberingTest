@@ -24,7 +24,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private HashSet<long> _allElementIds = new();
     private HashSet<long> _rawModelSelectionIds = new();
     private List<long> _selectedInCategoryIds = new();
-    private NumberingPlan _currentPlan = new(Array.Empty<PlannedElementNumber>(), 0, 0, 0, 0, 0);
+    private NumberingPlan _currentPlan = new(Array.Empty<PlannedElementNumber>(), 0, 0, 0, 0);
     private ApplyResult? _lastApplyResult;
     private CancellationTokenSource? _recomputeCts;
     private CancellationTokenSource? _loadCts;
@@ -139,12 +139,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                 "Пропускать конфликтующие элементы",
                 "Элементы с занятым номером не перезаписываются"),
             new ConflictModeOption(
-                ConflictResolutionMode.SkipOccupiedNumbers,
-                "Пропускать занятые номера (автосдвиг)",
-                "Счетчик автоматически перепрыгивает уже занятые значения"),
-            new ConflictModeOption(
                 ConflictResolutionMode.AllowDuplicates,
-                "Записывать с дубликатом",
+                "Разрешить дублирование",
                 "Перезаписывает номера даже при совпадении с элементами вне охвата")
         };
 
@@ -495,7 +491,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         _allElements = Array.Empty<ElementSnapshot>();
         _allElementIds = new HashSet<long>();
         _selectedInCategoryIds = new List<long>();
-        _currentPlan = new NumberingPlan(Array.Empty<PlannedElementNumber>(), 0, 0, 0, 0, 0);
+        _currentPlan = new NumberingPlan(Array.Empty<PlannedElementNumber>(), 0, 0, 0, 0);
         Rows.ReplaceAll(Array.Empty<ElementRowViewModel>());
         TotalCategoryCount = 0;
         VisibleCount = 0;
