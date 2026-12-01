@@ -187,6 +187,8 @@ public sealed class ViewportPreviewBuilder : IViewportPreviewBuilder
     /// <summary>
     /// Вычисляет габариты слоя, адаптивный масштаб маркеров/стрелок, X-координаты столбцов сетки
     /// и точные счетчики сегментов для всех ступеней детализации.
+    /// Полосы рядов опираются на <see cref="ElementSnapshot.Position"/> (точку сортировки),
+    /// а маркеры, векторные номера, столбцы и стрелки маршрута — на <see cref="ElementSnapshot.EffectiveVisualCenter"/>.
     /// </summary>
     private static PreparedLevelData PrepareLevel(
         LevelBucket bucket,
@@ -217,16 +219,24 @@ public sealed class ViewportPreviewBuilder : IViewportPreviewBuilder
             for (int c = 0; c < row.Elements.Count; c++)
             {
                 var elem = row.Elements[c];
-                var pos = elem.Position!.Value;
-                if (pos.X < minX) minX = pos.X;
-                if (pos.X > maxX) maxX = pos.X;
-                if (pos.Y < minY) minY = pos.Y;
-                if (pos.Y > maxY) maxY = pos.Y;
-                zSum += pos.Z;
-                xValues.Add(pos.X);
+                var sortPos = elem.Position!.Value;
+                var visualPos = elem.EffectiveVisualCenter!.Value;
+
+                if (sortPos.X < minX) minX = sortPos.X;
+                if (sortPos.X > maxX) maxX = sortPos.X;
+                if (sortPos.Y < minY) minY = sortPos.Y;
+                if (sortPos.Y > maxY) maxY = sortPos.Y;
+
+                if (visualPos.X < minX) minX = visualPos.X;
+                if (visualPos.X > maxX) maxX = visualPos.X;
+                if (visualPos.Y < minY) minY = visualPos.Y;
+                if (visualPos.Y > maxY) maxY = visualPos.Y;
+
+                zSum += visualPos.Z;
+                xValues.Add(visualPos.X);
 
                 var planned = bucket.PlannedById[elem.Id];
-                ordered.Add(new OrderedElementEntry(planned, row.RowIndex, pos));
+                ordered.Add(new OrderedElementEntry(planned, row.RowIndex, visualPos));
             }
         }
 

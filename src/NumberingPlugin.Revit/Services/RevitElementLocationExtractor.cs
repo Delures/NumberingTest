@@ -63,6 +63,32 @@ internal static class RevitElementLocationExtractor
     }
 
     /// <summary>
+    /// Возвращает визуальный центр элемента в миллиметрах для отрисовки маркеров и стрелок маршрута во вьюпорте:
+    /// для стен (<see cref="LocationExtractionStrategy.CurveTopLeft"/>) — середину кривой (чтобы маркеры
+    /// и стрелки не накладывались в общих углах), для остальных стратегий — исходную точку <paramref name="sortPosition"/>.
+    /// </summary>
+    public static Point3D? TryGetVisualCenterMm(
+        Element element,
+        LocationExtractionStrategy strategy,
+        Point3D? sortPosition)
+    {
+        if (strategy != LocationExtractionStrategy.CurveTopLeft)
+        {
+            return sortPosition;
+        }
+
+        XYZ? xyz = TryGetCurveMidpoint(element)
+                   ?? TryGetBoundingBoxCenter(element);
+
+        if (xyz is null || !IsValidXyz(xyz))
+        {
+            return sortPosition;
+        }
+
+        return ToPoint3DMm(xyz);
+    }
+
+    /// <summary>
     /// «Верхняя левая» точка кривой элемента: у Line выбирается из двух концов, у остальных кривых —
     /// из всех точек тесселяции; выбор делает доменный SpatialPointSelector.SelectTopLeft.
     /// Незамкнутая/несвязанная кривая (!IsBound) — стартовая точка.

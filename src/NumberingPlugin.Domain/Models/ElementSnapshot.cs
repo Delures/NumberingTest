@@ -12,6 +12,7 @@ namespace NumberingPlugin.Domain.Models;
 /// <param name="Position">Расчетная точка элемента в миллиметрах (для стен — левый верхний угол); null, если координаты получить не удалось.</param>
 /// <param name="IsParameterReadOnly">true, если целевой параметр нельзя записать (элемент в группе, чужая рабочая таблица worksharing и т.п.).</param>
 /// <param name="ReadOnlyReason">Понятное пользователю пояснение недоступности записи; null, если параметр записываемый.</param>
+/// <param name="VisualCenter">Визуальный центр элемента в миллиметрах для отрисовки маркеров и маршрута во вьюпорте (для стен — середина кривой); null — совпадает с <paramref name="Position"/>.</param>
 public sealed record ElementSnapshot(
     long Id,
     string Name,
@@ -21,10 +22,14 @@ public sealed record ElementSnapshot(
     string CurrentValue,
     Point3D? Position,
     bool IsParameterReadOnly,
-    string? ReadOnlyReason = null)
+    string? ReadOnlyReason = null,
+    Point3D? VisualCenter = null)
 {
     /// <summary>true, если у элемента есть координаты и он участвует в пространственной сортировке (иначе — в конец уровня).</summary>
     public bool HasPosition => Position.HasValue;
+
+    /// <summary>Визуальный центр элемента в миллиметрах для маркеров и маршрута во вьюпорте (если не задан отдельно — совпадает с <see cref="Position"/>).</summary>
+    public Point3D? EffectiveVisualCenter => VisualCenter ?? Position;
 
     /// <summary>true, если элемент привязан к уровню (по Id или по имени).</summary>
     public bool HasLevel => LevelId.HasValue || !string.IsNullOrWhiteSpace(LevelName);

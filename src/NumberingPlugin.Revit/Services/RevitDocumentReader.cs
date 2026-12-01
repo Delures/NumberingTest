@@ -141,6 +141,7 @@ internal sealed class RevitDocumentReader
             }
 
             Point3D? position = RevitElementLocationExtractor.TryGetPositionMm(elem, catDef.LocationStrategy);
+            Point3D? visualCenter = RevitElementLocationExtractor.TryGetVisualCenterMm(elem, catDef.LocationStrategy, position);
 
             snapshots.Add(new ElementSnapshot(
                 Id: id,
@@ -151,7 +152,8 @@ internal sealed class RevitDocumentReader
                 CurrentValue: currentValue,
                 Position: position,
                 IsParameterReadOnly: isReadOnly,
-                ReadOnlyReason: readOnlyReason));
+                ReadOnlyReason: readOnlyReason,
+                VisualCenter: visualCenter));
         }
 
         ICollection<ElementId> selection = uiDoc.Selection.GetElementIds();

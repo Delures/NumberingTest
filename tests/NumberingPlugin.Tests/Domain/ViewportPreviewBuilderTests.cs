@@ -184,4 +184,49 @@ public sealed class ViewportPreviewBuilderTests
         Assert.True(scene.TotalSegments <= ViewportPreviewBuilder.DefaultMaxTotalSegments);
         Assert.True(scene.IsSimplified);
     }
+
+    [Fact]
+    public void Build_WhenVisualCenterDiffersFromSortPosition_RoutesPathAndMarkersThroughVisualCenter()
+    {
+        // Две стены сходятся в одном верхнем-левом углу (0, 10000), но имеют разные центры кривой.
+        var horizontalWall = new ElementSnapshot(
+            1,
+            "Стена гор.",
+            10,
+            "Эт1",
+            0,
+            "",
+            Position: new Point3D(0, 10_000, 0),
+            IsParameterReadOnly: false,
+            VisualCenter: new Point3D(5000, 10_000, 0));
+        var verticalWall = new ElementSnapshot(
+            2,
+            "Стена верт.",
+            10,
+            "Эт1",
+            0,
+            "",
+            Position: new Point3D(0, 10_000, 0),
+            IsParameterReadOnly: false,
+            VisualCenter: new Point3D(0, 5000, 0));
+
+        var items = new[]
+        {
+            new PlannedElementNumber(horizontalWall, "С-1", PlannedElementStatus.WillUpdate, false, Array.Empty<long>()),
+            new PlannedElementNumber(verticalWall, "С-2", PlannedElementStatus.WillUpdate, false, Array.Empty<long>())
+        };
+        var plan = new NumberingPlan(items, 2, 0, 0, 0);
+
+        var scene = _builder.Build(plan, rowToleranceMm: 500.0);
+
+        var layer = Assert.Single(scene.Layers);
+        var bandTop = Assert.Single(layer.Segments, s => s.Kind == PreviewLineKind.RowBandTop);
+        Assert.Equal(10_000, bandTop.StartYMm);
+
+        var path = Assert.Single(layer.Segments, s => s.Kind == PreviewLineKind.OrderPathInRow);
+        Assert.Equal(5000, path.StartXMm);
+        Assert.Equal(10_000, path.StartYMm);
+        Assert.Equal(0, path.EndXMm);
+        Assert.Equal(5000, path.EndYMm);
+    }
 }
