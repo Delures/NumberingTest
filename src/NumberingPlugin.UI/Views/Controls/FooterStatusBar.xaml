@@ -56,6 +56,12 @@
                         </TextBlock.Style>
                     </TextBlock>
                 </WrapPanel>
+                <ProgressBar Height="6"
+                             Margin="0,8,0,0"
+                             Minimum="0"
+                             Maximum="{Binding ProgressMax}"
+                             Value="{Binding ProgressValue}"
+                             Visibility="{Binding IsProgressVisible, Converter={StaticResource BoolToVis}}" />
                 <TextBlock Text="{Binding StatusMessage}"
                            Style="{StaticResource FieldCaptionText}"
                            Margin="0,3,0,0"
@@ -79,6 +85,12 @@
                         </Style>
                     </Button.Style>
                 </Button>
+
+                <Button Content="Отмена"
+                        Command="{Binding CancelWriteCommand}"
+                        Visibility="{Binding IsProgressVisible, Converter={StaticResource BoolToVis}}"
+                        Margin="0,0,8,0"
+                        Style="{StaticResource SecondaryButton}" />
 
                 <Button Content="Применить"
                         Command="{Binding ApplyCommand}"

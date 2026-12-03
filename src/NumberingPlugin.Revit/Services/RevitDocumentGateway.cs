@@ -1,3 +1,4 @@
+using NumberingPlugin.Application;
 using NumberingPlugin.Application.Abstractions;
 using NumberingPlugin.Application.Models;
 
@@ -34,6 +35,9 @@ internal sealed class RevitDocumentGateway : IRevitDocumentGateway
         _eventQueue.RunAsync(uiApp => _reader.ReadCategory(uiApp, categoryKey), ct);
 
     /// <inheritdoc />
-    public Task<ApplyWithReloadResult> ApplyNumberingAsync(NumberingApplyRequest request, CancellationToken ct = default) =>
-        _eventQueue.RunAsync(uiApp => _writer.Apply(uiApp, request), ct);
+    public Task<ApplyWithReloadResult> ApplyNumberingAsync(
+        NumberingApplyRequest request,
+        CancellationToken ct = default,
+        IProgress<NumberingProgress>? progress = null) =>
+        _eventQueue.RunAsync(uiApp => _writer.Apply(uiApp, request, progress), ct);
 }

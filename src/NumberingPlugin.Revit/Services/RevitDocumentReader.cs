@@ -16,9 +16,6 @@ namespace NumberingPlugin.Revit.Services;
 /// </summary>
 internal sealed class RevitDocumentReader
 {
-    /// <summary>Коэффициент перевода внутренних единиц Revit (футы) в миллиметры.</summary>
-    private const double FeetToMillimeters = 304.8;
-
     private readonly RevitCategoryRegistry _categoryRegistry;
 
     public RevitDocumentReader(RevitCategoryRegistry categoryRegistry)
@@ -180,7 +177,7 @@ internal sealed class RevitDocumentReader
         {
             if (levels[i] is Level level)
             {
-                cache[level.Id.GetIdValue()] = (level.Name, level.Elevation * FeetToMillimeters);
+                cache[level.Id.GetIdValue()] = (level.Name, UnitUtils.ConvertFromInternalUnits(level.Elevation, UnitTypeId.Millimeters));
             }
         }
 

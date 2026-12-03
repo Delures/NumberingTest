@@ -138,11 +138,12 @@ public sealed class NumberingApplicationService
     /// (<see cref="PlannedElementNumber.ShouldWrite"/>), отправляет их одним запросом через шлюз
     /// и фиксирует [PERF]-замер транзакции.
     /// </summary>
-    public async Task<ApplyWithReloadResult> ApplyPlanAsync(
+    public Task<ApplyWithReloadResult> ApplyPlanAsync(
         DocumentIdentity expectedDocument,
         string categoryKey,
         NumberingPlan plan,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        IProgress<NumberingProgress>? progress = null)
     {
         var writeItems = new List<ElementWriteItem>(plan.ToWriteCount);
         for (int i = 0; i < plan.Items.Count; i++)
@@ -154,12 +155,25 @@ public sealed class NumberingApplicationService
             }
         }
 
+        progress?.Report(new NumberingProgress(NumberingStage.Writing, 0, writeItems.Count));
+
         var request = new NumberingApplyRequest(expectedDocument, categoryKey, writeItems);
-        var result = await _documentGateway.ApplyNumberingAsync(request, ct).ConfigureAwait(false);
+        return ApplyPlanCoreAsync(request, categoryKey, writeItems.Count, ct, progress);
+    }
+
+    private async Task<ApplyWithReloadResult> ApplyPlanCoreAsync(
+        NumberingApplyRequest request,
+        string categoryKey,
+        int requestedCount,
+        CancellationToken ct,
+        IProgress<NumberingProgress>? progress)
+    {
+        var result = await _documentGateway.ApplyNumberingAsync(request, ct, progress).ConfigureAwait(false);
+        progress?.Report(new NumberingProgress(NumberingStage.Completed, requestedCount, requestedCount));
         _logger.Performance(
             "ApplyNumbering",
             result.ApplyResult.ElapsedMs,
-            $"Category={categoryKey}, Requested={writeItems.Count}, Updated={result.ApplyResult.UpdatedCount}, Skipped={result.ApplyResult.Skipped.Count}, Warnings={result.ApplyResult.SuppressedWarnings.Count}");
+            $"Category={categoryKey}, Requested={requestedCount}, Updated={result.ApplyResult.UpdatedCount}, Skipped={result.ApplyResult.Skipped.Count}, Warnings={result.ApplyResult.SuppressedWarnings.Count}");
         return result;
     }
 }

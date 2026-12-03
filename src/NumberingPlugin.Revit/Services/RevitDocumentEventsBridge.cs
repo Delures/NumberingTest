@@ -24,6 +24,9 @@ internal sealed class RevitDocumentEventsBridge : IDocumentEventsSource
     /// <inheritdoc />
     public event EventHandler<DocumentIdentity>? DocumentClosing;
 
+    /// <inheritdoc />
+    public event EventHandler<DocumentIdentity>? DocumentChanged;
+
 #if !REVIT2023_OR_GREATER
 #pragma warning disable CS0067
 #endif
@@ -50,6 +53,7 @@ internal sealed class RevitDocumentEventsBridge : IDocumentEventsSource
         application.ViewActivated += OnViewActivated;
         application.ControlledApplication.DocumentClosing += OnDocumentClosing;
         application.ControlledApplication.DocumentClosed += OnDocumentClosed;
+        application.ControlledApplication.DocumentChanged += OnDocumentChanged;
 #if REVIT2023_OR_GREATER
         application.SelectionChanged += OnSelectionChanged;
 #endif
@@ -66,6 +70,7 @@ internal sealed class RevitDocumentEventsBridge : IDocumentEventsSource
         _uiControlledApp.ViewActivated -= OnViewActivated;
         _uiControlledApp.ControlledApplication.DocumentClosing -= OnDocumentClosing;
         _uiControlledApp.ControlledApplication.DocumentClosed -= OnDocumentClosed;
+        _uiControlledApp.ControlledApplication.DocumentChanged -= OnDocumentChanged;
 #if REVIT2023_OR_GREATER
         _uiControlledApp.SelectionChanged -= OnSelectionChanged;
 #endif
@@ -115,6 +120,26 @@ internal sealed class RevitDocumentEventsBridge : IDocumentEventsSource
         catch (Exception ex)
         {
             _logger.Error("Ошибка обработки DocumentClosed.", ex);
+        }
+    }
+
+    /// <summary>Модель документа изменилась (транзакция, undo/redo) — уведомляет идентификацией документа.</summary>
+    private void OnDocumentChanged(object? sender, DocumentChangedEventArgs e)
+    {
+        try
+        {
+            Document doc = e.GetDocument();
+            if (doc is null)
+            {
+                return;
+            }
+
+            var identity = new DocumentIdentity(doc.GetDocumentKey(), doc.Title, doc.PathName ?? string.Empty);
+            DocumentChanged?.Invoke(this, identity);
+        }
+        catch (Exception ex)
+        {
+            _logger.Error("Ошибка обработки DocumentChanged.", ex);
         }
     }
 

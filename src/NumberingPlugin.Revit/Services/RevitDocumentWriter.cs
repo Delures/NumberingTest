@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using Autodesk.Revit.DB;
 using Autodesk.Revit.UI;
+using NumberingPlugin.Application;
 using NumberingPlugin.Application.Models;
 using NumberingPlugin.Domain.Models;
 using NumberingPlugin.Revit.Categories;
@@ -28,7 +29,7 @@ internal sealed class RevitDocumentWriter
     /// Основной сценарий записи: проверка целевого документа, пре-фильтр с пакетным checkout в worksharing,
     /// запись в единой транзакции с подавлением предупреждений и перечитывание категории.
     /// </summary>
-    public ApplyWithReloadResult Apply(UIApplication uiApp, NumberingApplyRequest request)
+    public ApplyWithReloadResult Apply(UIApplication uiApp, NumberingApplyRequest request, IProgress<NumberingProgress>? progress = null)
     {
         var sw = Stopwatch.StartNew();
         Document? doc = uiApp.ActiveUIDocument?.Document;
@@ -41,7 +42,7 @@ internal sealed class RevitDocumentWriter
         RevitCategoryDefinition catDef = _categoryRegistry.GetDefinition(request.CategoryKey);
         var skipped = new List<SkippedElementInfo>();
         List<WritableElement> writableItems = PrepareWritableItems(doc!, catDef, request.Items, skipped);
-        TransactionWriteSummary summary = ExecuteWriteTransaction(doc!, catDef, writableItems, skipped);
+        TransactionWriteSummary summary = ExecuteWriteTransaction(doc!, catDef, writableItems, skipped, progress);
         CategoryLoadResult reloaded = _reader.ReadCategory(uiApp, request.CategoryKey);
 
         sw.Stop();
@@ -216,7 +217,8 @@ internal sealed class RevitDocumentWriter
         Document doc,
         RevitCategoryDefinition catDef,
         List<WritableElement> writableItems,
-        List<SkippedElementInfo> skipped)
+        List<SkippedElementInfo> skipped,
+        IProgress<NumberingProgress>? progress)
     {
         int updatedCount = 0;
         int unchangedCount = 0;
@@ -240,6 +242,8 @@ internal sealed class RevitDocumentWriter
                     skipped,
                     ref updatedCount,
                     ref unchangedCount);
+
+                progress?.Report(new NumberingProgress(NumberingStage.Writing, i + 1, writableItems.Count));
             }
 
             tx.Commit();

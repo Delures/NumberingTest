@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using NumberingPlugin.Application;
 using NumberingPlugin.Application.Abstractions;
 using NumberingPlugin.Application.Models;
 using NumberingPlugin.Application.Services;
@@ -25,11 +26,13 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private readonly DebouncedAsyncRunner _loadRunner = new();
     private readonly SelectionScopeTracker _scopeTracker = new();
     private readonly int _debounceMs;
+    private readonly int _modelDebounceMs = 350;
 
     private NumberingPlan _currentPlan = new(Array.Empty<PlannedElementNumber>(), 0, 0, 0, 0);
     private bool _isInitialized;
     private bool _isPlanCurrent;
     private int _recomputeVersion;
+    private CancellationTokenSource? _writeCts;
 
     /// <summary>Запись в Revit завершена с пропусками — окно (MainWindow) автоматически показывает сводку.</summary>
     public event EventHandler<ApplyResult>? ApplyCompleted;
@@ -103,6 +106,18 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     [ObservableProperty]
     private bool _isRecomputing;
 
+    /// <summary>true — видна панель прогресса записи.</summary>
+    [ObservableProperty]
+    private bool _isProgressVisible;
+
+    /// <summary>Обработано элементов на текущем этапе записи.</summary>
+    [ObservableProperty]
+    private int _progressValue;
+
+    /// <summary>Всего элементов на текущем этапе записи.</summary>
+    [ObservableProperty]
+    private int _progressMax = 1;
+
     /// <summary>Инициализирует координирующий ViewModel и подписывается на события Revit и дочерних ViewModel.</summary>
     public MainViewModel(
         NumberingApplicationService appService,
@@ -128,6 +143,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
         _eventsSource.ActiveDocumentChanged += OnActiveDocumentChanged;
         _eventsSource.DocumentClosing += OnDocumentClosing;
+        _eventsSource.DocumentChanged += OnDocumentChanged;
         _eventsSource.SelectionChanged += OnSelectionChanged;
     }
 
@@ -154,36 +170,39 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         StatusMessage = $"Загрузка категории «{Settings.SelectedCategory.DisplayName}»...";
 
         await _loadRunner.RunAsync(
-            async ct =>
-            {
-                try
-                {
-                    var loadResult = await _appService.LoadCategoryAsync(Settings.SelectedCategory.Key, ct);
-                    if (ct.IsCancellationRequested)
-                    {
-                        return;
-                    }
-
-                    ApplyLoadedCategory(loadResult);
-                    await RecomputePlanNowAsync(ct);
-
-                    if (Document.HasValidDocument)
-                    {
-                        StatusMessage = $"Загружено {loadResult.AllElements.Count} элементов за {loadResult.LoadElapsedMs} мс.";
-                    }
-                }
-                catch (OperationCanceledException)
-                {
-                    // Отменено более новым запросом.
-                }
-                catch (Exception ex)
-                {
-                    StatusMessage = "Ошибка загрузки элементов из Revit.";
-                    ErrorNotification?.Invoke(this, $"Не удалось загрузить элементы: {ex.Message}");
-                }
-            },
+            LoadCategoryAndRecomputeAsync,
             delayMs: 0,
             onFinishedIfLatest: () => IsBusy = false);
+    }
+
+    /// <summary>Читает категорию из Revit и пересчитывает план — общий код для ручной загрузки и автопересчёта по DocumentChanged.</summary>
+    private async Task LoadCategoryAndRecomputeAsync(CancellationToken ct)
+    {
+        try
+        {
+            var loadResult = await _appService.LoadCategoryAsync(Settings.SelectedCategory.Key, ct);
+            if (ct.IsCancellationRequested)
+            {
+                return;
+            }
+
+            ApplyLoadedCategory(loadResult);
+            await RecomputePlanNowAsync(ct);
+
+            if (Document.HasValidDocument)
+            {
+                StatusMessage = $"Загружено {loadResult.AllElements.Count} элементов за {loadResult.LoadElapsedMs} мс.";
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // Отменено более новым запросом.
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = "Ошибка загрузки элементов из Revit.";
+            ErrorNotification?.Invoke(this, $"Не удалось загрузить элементы: {ex.Message}");
+        }
     }
 
     partial void OnIsBusyChanged(bool value) => NotifyCommands();
@@ -212,14 +231,22 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         }
 
         IsBusy = true;
+        IsProgressVisible = true;
+        ProgressValue = 0;
+        ProgressMax = Math.Max(1, _currentPlan.ToWriteCount);
         StatusMessage = "Запись номеров в модель Revit...";
+
+        _writeCts = new CancellationTokenSource();
+        var progress = new Progress<NumberingProgress>(OnProgress);
 
         try
         {
             var result = await _appService.ApplyPlanAsync(
                 Document.CurrentDocument,
                 Settings.SelectedCategory.Key,
-                _currentPlan);
+                _currentPlan,
+                _writeCts.Token,
+                progress);
 
             if (!result.ApplyResult.Succeeded)
             {
@@ -241,6 +268,10 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                 ApplyCompleted?.Invoke(this, result.ApplyResult);
             }
         }
+        catch (OperationCanceledException)
+        {
+            StatusMessage = "Запись отменена.";
+        }
         catch (Exception ex)
         {
             StatusMessage = "Ошибка при записи параметров в Revit.";
@@ -249,7 +280,26 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         finally
         {
             IsBusy = false;
+            IsProgressVisible = false;
+            _writeCts?.Dispose();
+            _writeCts = null;
             NotifyCommands();
+        }
+    }
+
+    private bool CanCancelWrite() => IsProgressVisible;
+
+    [RelayCommand(CanExecute = nameof(CanCancelWrite))]
+    private void CancelWrite() => _writeCts?.Cancel();
+
+    private void OnProgress(NumberingProgress p)
+    {
+        ProgressMax = Math.Max(1, p.TotalCount);
+        ProgressValue = p.ProcessedCount;
+
+        if (p.Stage == NumberingStage.Writing && p.TotalCount > 0)
+        {
+            StatusMessage = $"Запись номеров: {p.ProcessedCount} из {p.TotalCount}";
         }
     }
 
@@ -504,6 +554,33 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         });
     }
 
+    /// <summary>Модель изменилась извне (транзакция/undo/redo) — перечитываем данные с дебаунсом, игнорируя собственную запись.</summary>
+    private void OnDocumentChanged(object? sender, DocumentIdentity identity)
+    {
+        _dispatcher.Post(() =>
+        {
+            if (!_isInitialized || !Document.HasValidDocument)
+            {
+                return;
+            }
+
+            // Собственная транзакция записи тоже поднимает DocumentChanged — после неё пересчёт идёт явно.
+            if (IsBusy)
+            {
+                return;
+            }
+
+            // Пока событие доставлялось, документ мог смениться.
+            if (Document.CurrentDocument?.Key != identity.Key)
+            {
+                return;
+            }
+
+            InvalidatePlan();
+            _ = _loadRunner.RunAsync(LoadCategoryAndRecomputeAsync, delayMs: _modelDebounceMs);
+        });
+    }
+
     /// <summary>Очищает предпросмотр во вьюпорте, отписывается от событий и отменяет незавершенные операции.</summary>
     public void Dispose()
     {
@@ -511,6 +588,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
         _eventsSource.ActiveDocumentChanged -= OnActiveDocumentChanged;
         _eventsSource.DocumentClosing -= OnDocumentClosing;
+        _eventsSource.DocumentChanged -= OnDocumentChanged;
         _eventsSource.SelectionChanged -= OnSelectionChanged;
 
         Settings.CategoryChanged -= OnSettingsCategoryChanged;
