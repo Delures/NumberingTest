@@ -61,6 +61,7 @@
                              Minimum="0"
                              Maximum="{Binding ProgressMax}"
                              Value="{Binding ProgressValue}"
+                             IsIndeterminate="{Binding IsProgressIndeterminate}"
                              Visibility="{Binding IsProgressVisible, Converter={StaticResource BoolToVis}}" />
                 <TextBlock Text="{Binding StatusMessage}"
                            Style="{StaticResource FieldCaptionText}"

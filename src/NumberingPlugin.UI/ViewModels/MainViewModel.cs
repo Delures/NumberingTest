@@ -118,6 +118,10 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     [ObservableProperty]
     private int _progressMax = 1;
 
+    /// <summary>true — прогресс недетерминирован (идёт финальный Commit транзакции, поэлементного прогресса нет).</summary>
+    [ObservableProperty]
+    private bool _isProgressIndeterminate;
+
     /// <summary>Инициализирует координирующий ViewModel и подписывается на события Revit и дочерних ViewModel.</summary>
     public MainViewModel(
         NumberingApplicationService appService,
@@ -232,6 +236,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
         IsBusy = true;
         IsProgressVisible = true;
+        IsProgressIndeterminate = false;
         ProgressValue = 0;
         ProgressMax = Math.Max(1, _currentPlan.ToWriteCount);
         StatusMessage = "Запись номеров в модель Revit...";
@@ -281,6 +286,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         {
             IsBusy = false;
             IsProgressVisible = false;
+            IsProgressIndeterminate = false;
             _writeCts?.Dispose();
             _writeCts = null;
             NotifyCommands();
@@ -294,6 +300,17 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     private void OnProgress(NumberingProgress p)
     {
+        // Финальный Commit транзакции: поэлементного прогресса нет, показываем неопределённый индикатор.
+        if (p.Stage == NumberingStage.ApplyingTransaction)
+        {
+            ProgressMax = Math.Max(1, p.TotalCount);
+            ProgressValue = p.TotalCount;
+            IsProgressIndeterminate = true;
+            StatusMessage = "Применение транзакции...";
+            return;
+        }
+
+        IsProgressIndeterminate = false;
         ProgressMax = Math.Max(1, p.TotalCount);
         ProgressValue = p.ProcessedCount;
 

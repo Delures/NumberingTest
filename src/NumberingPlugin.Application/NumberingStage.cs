@@ -14,6 +14,9 @@ public enum NumberingStage
     /// <summary>Запись номеров в модель.</summary>
     Writing,
 
+    /// <summary>Финальное применение транзакции (Commit/регенерация) — без поэлементного прогресса.</summary>
+    ApplyingTransaction,
+
     /// <summary>Операция завершена.</summary>
     Completed
 }

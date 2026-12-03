@@ -246,6 +246,13 @@ internal sealed class RevitDocumentWriter
                 progress?.Report(new NumberingProgress(NumberingStage.Writing, i + 1, writableItems.Count));
             }
 
+            // Финальный Commit (регенерация модели) может занять заметное время, но поэлементного
+            // прогресса здесь уже нет — UI переключается на недетерминированный индикатор.
+            progress?.Report(new NumberingProgress(
+                NumberingStage.ApplyingTransaction,
+                writableItems.Count,
+                writableItems.Count));
+
             tx.Commit();
         }
 
