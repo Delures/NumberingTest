@@ -13,7 +13,7 @@
             <ResourceDictionary.MergedDictionaries>
                 <ResourceDictionary Source="/NumberingPlugin.UI;component/Resources/Theme.xaml" />
             </ResourceDictionary.MergedDictionaries>
-            <sys:String x:Key="RowToleranceToolTip">Допустимый разрыв по Y между соседними элементами одного ряда (при ограничении общей высоты ряда до 2× допуска). Элементы ряда нумеруются слева направо. По умолчанию 500 мм.</sys:String>
+            <sys:String x:Key="GridDimToolTip">Ширина столбца и высота ряда регулярной сетки сортировки (мм). Элементы нумеруются по рядам сверху вниз, внутри ряда — по столбцам слева направо. По умолчанию 1000 × 500 мм.</sys:String>
         </ResourceDictionary>
     </UserControl.Resources>
 
@@ -100,16 +100,28 @@
                         <ColumnDefinition Width="10" />
                         <ColumnDefinition Width="*" />
                     </Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
 
-                    <StackPanel Grid.Column="0"
-                                ToolTip="{StaticResource RowToleranceToolTip}">
-                        <TextBlock Text="Полоса ряда (мм)" Style="{StaticResource FieldCaptionText}" Margin="0,0,0,3" />
-                        <TextBox Text="{Binding RowToleranceText, UpdateSourceTrigger=PropertyChanged}"
+                    <StackPanel Grid.Row="0" Grid.Column="0"
+                                ToolTip="{StaticResource GridDimToolTip}">
+                        <TextBlock Text="Ширина столбца (мм)" Style="{StaticResource FieldCaptionText}" Margin="0,0,0,3" />
+                        <TextBox Text="{Binding ColumnWidthText, UpdateSourceTrigger=PropertyChanged}"
                                  Padding="6,4"
-                                 ToolTip="{StaticResource RowToleranceToolTip}" />
+                                 ToolTip="{StaticResource GridDimToolTip}" />
                     </StackPanel>
 
-                    <StackPanel Grid.Column="2">
+                    <StackPanel Grid.Row="0" Grid.Column="2"
+                                ToolTip="{StaticResource GridDimToolTip}">
+                        <TextBlock Text="Высота ряда (мм)" Style="{StaticResource FieldCaptionText}" Margin="0,0,0,3" />
+                        <TextBox Text="{Binding RowHeightText, UpdateSourceTrigger=PropertyChanged}"
+                                 Padding="6,4"
+                                 ToolTip="{StaticResource GridDimToolTip}" />
+                    </StackPanel>
+
+                    <StackPanel Grid.Row="1" Grid.Column="0" Margin="0,8,0,0">
                         <TextBlock Text="Начинать с №" Style="{StaticResource FieldCaptionText}" Margin="0,0,0,3" />
                         <TextBox Text="{Binding StartNumberText, UpdateSourceTrigger=PropertyChanged}"
                                  Padding="6,4" />

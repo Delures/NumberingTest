@@ -27,7 +27,8 @@ public sealed class JsonSettingsRepositoryTests : IDisposable
         {
             LastCategoryKey = "Rooms",
             ConflictResolutionMode = ConflictResolutionMode.AllowDuplicates,
-            RowToleranceMm = 750,
+            ColumnWidthMm = 1200,
+            RowHeightMm = 750,
             StartNumber = 10,
             Categories =
             {
@@ -41,7 +42,8 @@ public sealed class JsonSettingsRepositoryTests : IDisposable
 
         Assert.Equal("Rooms", loaded.LastCategoryKey);
         Assert.Equal(ConflictResolutionMode.AllowDuplicates, loaded.ConflictResolutionMode);
-        Assert.Equal(750, loaded.RowToleranceMm);
+        Assert.Equal(1200, loaded.ColumnWidthMm);
+        Assert.Equal(750, loaded.RowHeightMm);
         Assert.Equal(10, loaded.StartNumber);
         Assert.Equal("П-{Уровень}.{N:2}", loaded.Categories["rooms"].Template);
         Assert.Empty(logger.Errors);

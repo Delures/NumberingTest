@@ -3,30 +3,32 @@ using NumberingPlugin.Domain.Models;
 namespace NumberingPlugin.Domain.Services;
 
 /// <summary>
-/// Пространственная сортировка элементов внутри одного уровня.
+/// Пространственная сортировка элементов внутри одного уровня по регулярной сетке.
 /// </summary>
 public interface ISpatialSorter
 {
     /// <summary>
-    /// Упорядочивает элементы в порядке «чтения чертежа»: кластеризует их на полосы рядов по Y с заданным допуском,
-    /// полосы сортирует сверху вниз, элементы внутри полосы — слева направо.
+    /// Упорядочивает элементы в порядке обхода сетки: сверху вниз по рядам, слева направо по столбцам.
     /// Элементы без координат выносятся в конец и упорядочиваются по Id.
     /// </summary>
     /// <param name="elements">Снимки элементов одного уровня.</param>
-    /// <param name="rowToleranceMm">Допуск в миллиметрах, в пределах которого элементы по Y считаются одной полосой ряда.</param>
-    /// <returns>Новый отсортированный список (исходный не изменяется).</returns>
+    /// <param name="columnWidthMm">Ширина столбца сетки, мм.</param>
+    /// <param name="rowHeightMm">Высота ряда сетки, мм.</param>
+    /// <returns>Новый отсортированный список.</returns>
     IReadOnlyList<ElementSnapshot> SortWithinLevel(
         IReadOnlyList<ElementSnapshot> elements,
-        double rowToleranceMm);
+        double columnWidthMm,
+        double rowHeightMm);
 
     /// <summary>
-    /// Выполняет ту же пространственную кластеризацию, но возвращает структурированные полосы рядов
-    /// с их вертикальными границами (<c>AnchorYMm</c> и <c>BandBottomYMm</c>) для визуализации сетки.
+    /// Разбивает элементы уровня на регулярную сетку (ряды, столбцы и габариты) для визуализации предпросмотра.
     /// </summary>
     /// <param name="elements">Снимки элементов одного уровня.</param>
-    /// <param name="rowToleranceMm">Допуск в миллиметрах, задающий высоту полосы ряда.</param>
-    /// <returns>Кластеризованные ряды сверху вниз и отдельный список неразмещенных элементов.</returns>
-    SpatialLevelClustering ClusterWithinLevel(
+    /// <param name="columnWidthMm">Ширина столбца сетки, мм.</param>
+    /// <param name="rowHeightMm">Высота ряда сетки, мм.</param>
+    /// <returns>Структура сетки: непустые ряды сверху вниз, границы столбцов и неразмещенные элементы.</returns>
+    SpatialGridLevel ClusterWithinLevel(
         IReadOnlyList<ElementSnapshot> elements,
-        double rowToleranceMm);
+        double columnWidthMm,
+        double rowHeightMm);
 }

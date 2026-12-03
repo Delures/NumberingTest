@@ -12,7 +12,6 @@ internal static class PreviewLayerSegmentEmitter
     public static LevelPreviewLayer EmitLayer(
         PreparedPreviewLevel level,
         PreviewDetailLevel detailLevel,
-        double tolerance,
         int remainingBudget)
     {
         var segments = new List<PreviewSegment2D>();
@@ -24,7 +23,7 @@ internal static class PreviewLayerSegmentEmitter
         else
         {
             bool dashedDetail = detailLevel is PreviewDetailLevel.FullWithLabels or PreviewDetailLevel.FullNoLabels;
-            EmitBands(level, tolerance, dashedDetail, segments);
+            EmitBands(level, dashedDetail, segments);
 
             if (dashedDetail)
             {
@@ -87,23 +86,21 @@ internal static class PreviewLayerSegmentEmitter
     }
 
     /// <summary>
-    /// Добавляет симметричные полосы рядов: осевую линию по центру ряда и (при допуске больше 0)
-    /// верхнюю и нижнюю границы допуска ± Полоса / 2 (пунктирные в детальных режимах) с боковыми ограничителями.
+    /// Добавляет ячейки сетки: осевую линию по центру ряда и верхнюю/нижнюю границы ряда
+    /// (пунктирные в детальных режимах) с боковыми ограничителями.
     /// </summary>
     private static void EmitBands(
         PreparedPreviewLevel level,
-        double tolerance,
         bool dashedBoundaries,
         List<PreviewSegment2D> segments)
     {
-        bool drawBox = tolerance > 1e-3;
         double bandLeftX = level.Bounds.BandLeftX;
         double bandRightX = level.Bounds.BandRightX;
         double bandWidth = bandRightX - bandLeftX;
         double dashLen = 0.0;
         double step = 0.0;
 
-        if (drawBox && dashedBoundaries)
+        if (dashedBoundaries)
         {
             PreviewGeometryPrimitives.ComputeDashPattern(
                 bandWidth,
@@ -124,11 +121,6 @@ internal static class PreviewLayerSegmentEmitter
                 bandRightX,
                 band.CenterYMm,
                 PreviewLineKind.RowBandTop));
-
-            if (!drawBox)
-            {
-                continue;
-            }
 
             if (dashedBoundaries)
             {

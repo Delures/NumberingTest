@@ -3,8 +3,9 @@ using NumberingPlugin.Domain.Models;
 namespace NumberingPlugin.Domain.Services.Preview;
 
 /// <summary>
-/// Вычисляет пространственную геометрию уровней для предпросмотра: группирует элементы по уровням,
-/// кластеризует ряды и столбцы сетки, рассчитывает адаптивный масштаб и точный бюджет сегментов.
+/// Вычисляет пространственную геометрию уровней для предпросмотра по регулярной сетке:
+/// группирует элементы по уровням, строит ряды и столбцы сетки, рассчитывает адаптивный масштаб
+/// и точный бюджет сегментов.
 /// </summary>
 internal sealed class PreviewLevelLayoutCalculator
 {
@@ -26,7 +27,10 @@ internal sealed class PreviewLevelLayoutCalculator
     }
 
     /// <summary>Группирует позиционированные элементы по уровням и рассчитывает геометрию каждого слоя.</summary>
-    public List<PreparedPreviewLevel> PrepareLevels(IReadOnlyList<PlannedElementNumber> items, double tolerance)
+    public List<PreparedPreviewLevel> PrepareLevels(
+        IReadOnlyList<PlannedElementNumber> items,
+        double columnWidthMm,
+        double rowHeightMm)
     {
         var levelBuckets = GroupPositionedByLevel(items);
         if (levelBuckets.Count == 0)
@@ -38,13 +42,13 @@ internal sealed class PreviewLevelLayoutCalculator
         for (int i = 0; i < levelBuckets.Count; i++)
         {
             var bucket = levelBuckets[i];
-            var clustering = _spatialSorter.ClusterWithinLevel(bucket.Elements, tolerance);
-            if (clustering.Rows.Count == 0)
+            var grid = _spatialSorter.ClusterWithinLevel(bucket.Elements, columnWidthMm, rowHeightMm);
+            if (grid.Rows.Count == 0)
             {
                 continue;
             }
 
-            preparedLevels.Add(PrepareLevel(bucket, clustering, tolerance));
+            preparedLevels.Add(PrepareLevel(bucket, grid, rowHeightMm));
         }
 
         return preparedLevels;
@@ -80,15 +84,15 @@ internal sealed class PreviewLevelLayoutCalculator
     }
 
     /// <summary>
-    /// Вычисляет габариты слоя, адаптивный масштаб маркеров/стрелок, X-координаты столбцов сетки
-    /// и точные счетчики сегментов для всех ступеней детализации.
-    /// Полосы рядов опираются на <see cref="ElementSnapshot.Position"/> (точку сортировки),
-    /// а маркеры, векторные номера, столбцы и стрелки маршрута — на <see cref="ElementSnapshot.EffectiveVisualCenter"/>.
+    /// Вычисляет габариты слоя, адаптивный масштаб маркеров/стрелок, границы рядов и столбцов сетки
+    /// и точные счетчики сегментов. Полосы рядов опираются на регулярную сетку (<see cref="GridRowCluster.TopY"/> /
+    /// <see cref="GridRowCluster.BottomY"/>), а маркеры, номера и стрелки маршрута — на
+    /// <see cref="ElementSnapshot.EffectiveVisualCenter"/>.
     /// </summary>
     private static PreparedPreviewLevel PrepareLevel(
         LevelBucket bucket,
-        SpatialLevelClustering clustering,
-        double tolerance)
+        SpatialGridLevel grid,
+        double rowHeightMm)
     {
         double minX = double.MaxValue;
         double maxX = double.MinValue;
@@ -99,23 +103,22 @@ internal sealed class PreviewLevelLayoutCalculator
         double zSum = 0.0;
 
         var ordered = new List<PreviewOrderedElement>(bucket.Elements.Count);
-        var xValues = new List<double>(bucket.Elements.Count);
-        var bands = new PreviewBandGeometry[clustering.Rows.Count];
+        var bands = new PreviewBandGeometry[grid.Rows.Count];
 
-        for (int r = 0; r < clustering.Rows.Count; r++)
+        for (int r = 0; r < grid.Rows.Count; r++)
         {
-            var row = clustering.Rows[r];
-            double rowMinY = double.MaxValue;
-            double rowMaxY = double.MinValue;
+            var row = grid.Rows[r];
+            double centerY = (row.TopY + row.BottomY) * 0.5;
+            bands[r] = new PreviewBandGeometry(centerY, row.TopY, row.BottomY);
+
+            if (row.TopY > maxBandTop) maxBandTop = row.TopY;
+            if (row.BottomY < minBandBottom) minBandBottom = row.BottomY;
 
             for (int c = 0; c < row.Elements.Count; c++)
             {
                 var elem = row.Elements[c];
                 var sortPos = elem.Position!.Value;
                 var visualPos = elem.EffectiveVisualCenter!.Value;
-
-                if (sortPos.Y < rowMinY) rowMinY = sortPos.Y;
-                if (sortPos.Y > rowMaxY) rowMaxY = sortPos.Y;
 
                 if (sortPos.X < minX) minX = sortPos.X;
                 if (sortPos.X > maxX) maxX = sortPos.X;
@@ -128,58 +131,30 @@ internal sealed class PreviewLevelLayoutCalculator
                 if (visualPos.Y > maxY) maxY = visualPos.Y;
 
                 zSum += visualPos.Z;
-                xValues.Add(visualPos.X);
 
                 var planned = bucket.PlannedById[elem.Id];
                 ordered.Add(new PreviewOrderedElement(planned, row.RowIndex, visualPos));
             }
-
-            double centerY = (rowMinY + rowMaxY) * 0.5;
-            double topY;
-            double bottomY;
-            if (tolerance > 1e-3)
-            {
-                double half = tolerance * 0.5;
-                topY = Math.Max(rowMaxY, centerY + half);
-                if (r > 0 && topY > bands[r - 1].BottomYMm)
-                {
-                    topY = Math.Max(rowMaxY, bands[r - 1].BottomYMm);
-                }
-
-                bottomY = Math.Min(rowMinY, centerY - half);
-            }
-            else
-            {
-                topY = centerY;
-                bottomY = centerY;
-            }
-
-            bands[r] = new PreviewBandGeometry(centerY, topY, bottomY);
-            if (topY > maxBandTop) maxBandTop = topY;
-            if (topY > maxY) maxY = topY;
-            if (bottomY < minBandBottom) minBandBottom = bottomY;
-            if (bottomY < minY) minY = bottomY;
         }
 
         double spanX = maxX - minX;
         double spanY = maxY - minY;
         var sizing = ComputeSizing(Math.Max(spanX, spanY));
-        var bounds = ComputeLayerBounds(minX, maxX, minY, maxY, minBandBottom, maxBandTop, spanX, tolerance, sizing);
+        var bounds = ComputeLayerBounds(minX, maxX, minY, maxY, minBandBottom, maxBandTop, spanX, rowHeightMm, sizing);
         double elevationMm = bucket.LevelElevationMm ?? (ordered.Count > 0 ? zSum / ordered.Count : 0.0);
-        double[] columnXs = BuildGridColumnXs(xValues, tolerance);
+        double[] columnXs = CapGridColumns(grid.ColumnXs);
 
         var budget = ComputeLevelBudget(
-            clustering.Rows.Count,
+            grid.Rows.Count,
             ordered,
             columnXs.Length,
-            bounds.BandRightX - bounds.BandLeftX,
-            tolerance);
+            bounds.BandRightX - bounds.BandLeftX);
 
         return new PreparedPreviewLevel(
             bucket.LevelId,
             bucket.LevelName,
             elevationMm,
-            clustering.Rows.Count,
+            grid.Rows.Count,
             bands,
             ordered,
             columnXs,
@@ -208,15 +183,13 @@ internal sealed class PreviewLevelLayoutCalculator
         double minBandBottom,
         double maxBandTop,
         double spanX,
-        double tolerance,
+        double rowHeightMm,
         PreviewSizing sizing)
     {
         double padX = spanX < 1e-3
             ? SingleElementHalfWidthMm
             : PreviewGeometryPrimitives.Clamp(spanX * 0.04, MinBandPaddingMm, MaxBandPaddingMm);
-        double padY = tolerance > 1e-3
-            ? Math.Min(300.0, Math.Max(100.0, tolerance * 0.5))
-            : 200.0;
+        double padY = Math.Min(300.0, Math.Max(100.0, rowHeightMm * 0.5));
 
         double bandLeftX = minX - padX;
         double bandRightX = maxX + padX;
@@ -244,31 +217,23 @@ internal sealed class PreviewLevelLayoutCalculator
         int rowCount,
         List<PreviewOrderedElement> ordered,
         int columnCount,
-        double bandWidth,
-        double tolerance)
+        double bandWidth)
     {
-        int solidSegmentsPerBand = tolerance > 1e-3 ? 5 : 1;
+        // Каждая полоса ряда сетки: осевая линия + верхняя/нижняя границы + 2 боковые стороны.
+        const int solidSegmentsPerBand = 5;
         int solidBandCount = rowCount * solidSegmentsPerBand;
         int columnSegmentCount = 2 + columnCount;
 
-        int detailedBandSegmentCount;
-        if (tolerance > 1e-3)
-        {
-            PreviewGeometryPrimitives.ComputeDashPattern(
-                bandWidth,
-                bandWidth / 28.0,
-                250.0,
-                900.0,
-                MaxBandDashes,
-                out double dashLen,
-                out double step);
-            int dashesPerBoundary = PreviewGeometryPrimitives.CountDashedSegments(bandWidth, dashLen, step, MaxBandDashes);
-            detailedBandSegmentCount = rowCount * (1 + 2 * dashesPerBoundary + 2);
-        }
-        else
-        {
-            detailedBandSegmentCount = rowCount;
-        }
+        PreviewGeometryPrimitives.ComputeDashPattern(
+            bandWidth,
+            bandWidth / 28.0,
+            250.0,
+            900.0,
+            MaxBandDashes,
+            out double bandDashLen,
+            out double bandStep);
+        int dashesPerBoundary = PreviewGeometryPrimitives.CountDashedSegments(bandWidth, bandDashLen, bandStep, MaxBandDashes);
+        int detailedBandSegmentCount = rowCount * (1 + 2 * dashesPerBoundary + 2);
 
         int solidPathCount = 0;
         int detailedPathCount = 0;
@@ -330,51 +295,24 @@ internal sealed class PreviewLevelLayoutCalculator
             labelSegmentCount);
     }
 
-    /// <summary>Выделяет уникальные X-столбцы сетки, объединяя близкие координаты X в пределах допуска кластера.</summary>
-    private static double[] BuildGridColumnXs(List<double> xValues, double tolerance)
+    /// <summary>Ограничивает число вертикальных границ столбцов сетки (равномерная выборка при превышении лимита).</summary>
+    private static double[] CapGridColumns(IReadOnlyList<double> columnXs)
     {
-        if (xValues.Count == 0)
+        if (columnXs.Count == 0)
         {
             return Array.Empty<double>();
         }
 
-        xValues.Sort();
-        double clusterTol = PreviewGeometryPrimitives.Clamp(tolerance * 0.4, 150.0, 400.0);
-        var clusters = new List<double>();
-
-        double sum = xValues[0];
-        double anchor = xValues[0];
-        int count = 1;
-
-        for (int i = 1; i < xValues.Count; i++)
+        if (columnXs.Count <= MaxGridColumnsPerLevel)
         {
-            double x = xValues[i];
-            if (x - anchor <= clusterTol)
-            {
-                sum += x;
-                count++;
-            }
-            else
-            {
-                clusters.Add(sum / count);
-                anchor = x;
-                sum = x;
-                count = 1;
-            }
-        }
-
-        clusters.Add(sum / count);
-
-        if (clusters.Count <= MaxGridColumnsPerLevel)
-        {
-            return clusters.ToArray();
+            return columnXs.ToArray();
         }
 
         var sampled = new double[MaxGridColumnsPerLevel];
         for (int i = 0; i < MaxGridColumnsPerLevel; i++)
         {
-            int idx = (int)Math.Round((double)i * (clusters.Count - 1) / (MaxGridColumnsPerLevel - 1));
-            sampled[i] = clusters[idx];
+            int idx = (int)Math.Round((double)i * (columnXs.Count - 1) / (MaxGridColumnsPerLevel - 1));
+            sampled[i] = columnXs[idx];
         }
 
         return sampled;

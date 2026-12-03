@@ -1,4 +1,4 @@
-using NumberingPlugin.Domain.Models;
+﻿using NumberingPlugin.Domain.Models;
 using NumberingPlugin.Domain.Services;
 
 namespace NumberingPlugin.Tests.Domain;
@@ -6,7 +6,7 @@ namespace NumberingPlugin.Tests.Domain;
 public sealed class NumberingPlannerTests
 {
     private readonly NumberingTemplateParser _parser = new();
-    private readonly NumberingPlanner _planner = new(new RowClusterSpatialSorter());
+    private readonly NumberingPlanner _planner = new(new SpatialGridSorter());
 
     [Fact]
     public void BuildPlan_ResetsCounterPerLevel_AndOrdersLevelsByElevationWithUnleveledLast()

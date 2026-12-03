@@ -23,7 +23,8 @@ public sealed class NumberingPlanner : INumberingPlanner
         IReadOnlyList<ElementSnapshot> scopedElements,
         NumberingTemplate template,
         ConflictResolutionMode conflictMode,
-        double rowToleranceMm = 500.0,
+        double columnWidthMm = 1000.0,
+        double rowHeightMm = 500.0,
         int startNumber = 1)
     {
         if (scopedElements.Count == 0)
@@ -56,6 +57,25 @@ public sealed class NumberingPlanner : INumberingPlanner
             ids.Add(elem.Id);
         }
 
+        // Значения ReadOnly-элементов внутри охвата тоже неприкосновенны: их нельзя перезаписать,
+        // поэтому если соседнему элементу назначить тот же номер — в модель уедет дубликат.
+        for (int i = 0; i < scopedElements.Count; i++)
+        {
+            var elem = scopedElements[i];
+            if (!elem.IsParameterReadOnly || string.IsNullOrWhiteSpace(elem.CurrentValue))
+            {
+                continue;
+            }
+
+            string value = elem.CurrentValue.Trim();
+            if (!outsideOccupied.TryGetValue(value, out var ids))
+            {
+                ids = new List<long>(1);
+                outsideOccupied[value] = ids;
+            }
+            ids.Add(elem.Id);
+        }
+
         var levelGroups = GroupAndOrderLevels(scopedElements);
         var plannedItems = new List<PlannedElementNumber>(scopedElements.Count);
 
@@ -68,7 +88,7 @@ public sealed class NumberingPlanner : INumberingPlanner
         for (int g = 0; g < levelGroups.Count; g++)
         {
             var group = levelGroups[g];
-            var sortedElements = _spatialSorter.SortWithinLevel(group.Elements, rowToleranceMm);
+            var sortedElements = _spatialSorter.SortWithinLevel(group.Elements, columnWidthMm, rowHeightMm);
             int counter = initialCounter;
 
             for (int i = 0; i < sortedElements.Count; i++)

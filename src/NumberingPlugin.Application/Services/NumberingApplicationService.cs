@@ -62,7 +62,8 @@ public sealed class NumberingApplicationService
         string? searchText,
         string? templateText,
         ConflictResolutionMode conflictMode,
-        double rowToleranceMm,
+        double columnWidthMm,
+        double rowHeightMm,
         int startNumber)
     {
         var sw = Stopwatch.StartNew();
@@ -98,7 +99,8 @@ public sealed class NumberingApplicationService
                 visibleElements,
                 validation.Template,
                 conflictMode,
-                rowToleranceMm,
+                columnWidthMm,
+                rowHeightMm,
                 startNumber);
         }
         else

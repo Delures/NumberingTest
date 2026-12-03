@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.Windows;
 using System.Windows.Media;
 using NumberingPlugin.Application.Services;
@@ -25,7 +25,7 @@ public sealed class WindowBindingsTests
         gateway.SimulatedApplySkips.Add(new SkippedElementInfo(2, "Дверь 2", "Занята"));
         gateway.SimulatedWarnings.Add("Повтор значения параметра");
 
-        var sorter = new RowClusterSpatialSorter();
+        var sorter = new SpatialGridSorter();
         var parser = new NumberingTemplateParser();
         var logger = new FakeAppLogger();
         var vm = new MainViewModel(

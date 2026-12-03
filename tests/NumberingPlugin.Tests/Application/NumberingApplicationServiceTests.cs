@@ -1,4 +1,4 @@
-using NumberingPlugin.Application.Models;
+﻿using NumberingPlugin.Application.Models;
 using NumberingPlugin.Application.Services;
 using NumberingPlugin.Domain.Models;
 using NumberingPlugin.Domain.Services;
@@ -10,7 +10,7 @@ public sealed class NumberingApplicationServiceTests
 {
     private static NumberingApplicationService CreateAppService()
     {
-        var sorter = new RowClusterSpatialSorter();
+        var sorter = new SpatialGridSorter();
         return new NumberingApplicationService(
             new FakeRevitDocumentGateway(),
             new NumberingTemplateParser(),
@@ -36,7 +36,8 @@ public sealed class NumberingApplicationServiceTests
             searchText: "",
             templateText: "Д-{Уровень}-{N:3}",
             conflictMode: ConflictResolutionMode.SkipConflictingElements,
-            rowToleranceMm: 500,
+            columnWidthMm: 1000,
+            rowHeightMm: 500,
             startNumber: 1);
 
         Assert.True(result.IsSelectionScopeActive);
@@ -63,7 +64,8 @@ public sealed class NumberingApplicationServiceTests
             searchText: "ДН",
             templateText: "Д-{N:2}",
             conflictMode: ConflictResolutionMode.SkipConflictingElements,
-            rowToleranceMm: 500,
+            columnWidthMm: 1000,
+            rowHeightMm: 500,
             startNumber: 1);
 
         Assert.False(result.IsSelectionScopeActive);
@@ -104,7 +106,7 @@ public sealed class NumberingApplicationServiceTests
     {
         var previewGateway = new FakeViewportPreviewService();
         var previewAppService = new ViewportPreviewApplicationService(
-            new ViewportPreviewBuilder(new RowClusterSpatialSorter()),
+            new ViewportPreviewBuilder(new SpatialGridSorter()),
             previewGateway,
             new FakeAppLogger());
 
@@ -116,7 +118,7 @@ public sealed class NumberingApplicationServiceTests
             0,
             0);
 
-        var scene = previewAppService.BuildPreview(plan, 500.0);
+        var scene = previewAppService.BuildPreview(plan, 1000.0, 500.0);
         Assert.False(scene.IsEmpty);
         Assert.Single(scene.Layers);
 

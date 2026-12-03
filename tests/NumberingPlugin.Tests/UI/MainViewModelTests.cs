@@ -1,4 +1,4 @@
-using NumberingPlugin.Application.Services;
+﻿using NumberingPlugin.Application.Services;
 using NumberingPlugin.Domain.Models;
 using NumberingPlugin.Domain.Services;
 using NumberingPlugin.Tests.Fakes;
@@ -28,7 +28,7 @@ public sealed class MainViewModelTests
         var previewService = new FakeViewportPreviewService();
         var logger = new FakeAppLogger();
         var templateParser = new NumberingTemplateParser();
-        var sorter = new RowClusterSpatialSorter();
+        var sorter = new SpatialGridSorter();
 
         var appService = new NumberingApplicationService(
             gateway,
@@ -182,7 +182,7 @@ public sealed class MainViewModelTests
         Assert.True(preview.UpdateCalls >= 1);
 
         int prevUpdates = preview.UpdateCalls;
-        vm.Settings.RowToleranceText = "200";
+        vm.Settings.RowHeightText = "200";
         await Task.Delay(50);
         Assert.True(preview.UpdateCalls > prevUpdates);
 
@@ -209,7 +209,7 @@ public sealed class MainViewModelTests
         Assert.True(preview.ClearCalls > clearsBeforeHide);
 
         vm.OnWindowShown();
-        vm.Settings.RowToleranceText = "300";
+        vm.Settings.RowHeightText = "300";
         await Task.Delay(50);
         Assert.NotNull(preview.LastScene);
 

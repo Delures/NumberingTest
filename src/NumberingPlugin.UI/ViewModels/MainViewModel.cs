@@ -290,7 +290,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         string search = Settings.SearchText;
         string template = Settings.TemplateText;
         var conflictMode = Settings.SelectedConflictMode.Mode;
-        double tolerance = Settings.GetEffectiveRowToleranceMm();
+        double columnWidthMm = Settings.GetEffectiveColumnWidthMm();
+        double rowHeightMm = Settings.GetEffectiveRowHeightMm();
         int startNumber = Settings.GetEffectiveStartNumber();
         bool previewActive = ViewportPreview.ShouldBuildScene(Document.HasValidDocument);
         var docForPreview = Document.CurrentDocument;
@@ -305,7 +306,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                 search,
                 template,
                 conflictMode,
-                tolerance,
+                columnWidthMm,
+                rowHeightMm,
                 startNumber);
 
             ct.ThrowIfCancellationRequested();
@@ -317,7 +319,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
             ct.ThrowIfCancellationRequested();
             ViewportPreviewScene? scene = previewActive && docForPreview is not null
-                ? ViewportPreview.BuildScene(calc.Plan, tolerance)
+                ? ViewportPreview.BuildScene(calc.Plan, columnWidthMm, rowHeightMm)
                 : null;
 
             return (calc, rows, scene);

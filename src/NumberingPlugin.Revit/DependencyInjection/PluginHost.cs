@@ -53,7 +53,7 @@ internal sealed class PluginHost : IDisposable
 
         // Domain
         services.AddSingleton<ITemplateParser, NumberingTemplateParser>();
-        services.AddSingleton<ISpatialSorter, RowClusterSpatialSorter>();
+        services.AddSingleton<ISpatialSorter, SpatialGridSorter>();
         services.AddSingleton<INumberingPlanner, NumberingPlanner>();
         services.AddSingleton<IViewportPreviewBuilder, ViewportPreviewBuilder>();
 

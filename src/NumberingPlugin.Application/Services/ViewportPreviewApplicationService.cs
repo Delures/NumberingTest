@@ -28,13 +28,13 @@ public sealed class ViewportPreviewApplicationService
     }
 
     /// <summary>
-    /// Строит 2D-сцену предпросмотра полос рядов, маршрута нумерации и маркеров для текущего плана
+    /// Строит 2D-сцену предпросмотра сетки, маршрута нумерации и маркеров для текущего плана
     /// и фиксирует [PERF]-замер построения. Вычисления не зависят от Revit API и безопасны в фоновом потоке.
     /// </summary>
-    public ViewportPreviewScene BuildPreview(NumberingPlan plan, double rowToleranceMm)
+    public ViewportPreviewScene BuildPreview(NumberingPlan plan, double columnWidthMm, double rowHeightMm)
     {
         var sw = Stopwatch.StartNew();
-        var scene = _viewportPreviewBuilder.Build(plan, rowToleranceMm);
+        var scene = _viewportPreviewBuilder.Build(plan, columnWidthMm, rowHeightMm);
         sw.Stop();
         _logger.Performance(
             "BuildViewportPreview",

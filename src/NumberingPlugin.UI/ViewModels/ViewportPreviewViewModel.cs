@@ -44,9 +44,9 @@ public sealed partial class ViewportPreviewViewModel : ObservableObject
     /// <summary>true, если предпросмотр включен, окно видимо и открыт поддерживаемый документ.</summary>
     public bool ShouldBuildScene(bool hasValidDocument) => IsEnabled && IsWindowVisible && hasValidDocument;
 
-    /// <summary>Строит 2D-сцену предпросмотра для переданного плана и допуска ряда (безопасно для фонового потока).</summary>
-    public ViewportPreviewScene BuildScene(NumberingPlan plan, double tolerance) =>
-        _previewService.BuildPreview(plan, tolerance);
+    /// <summary>Строит 2D-сцену предпросмотра для переданного плана и размеров сетки (безопасно для фонового потока).</summary>
+    public ViewportPreviewScene BuildScene(NumberingPlan plan, double columnWidthMm, double rowHeightMm) =>
+        _previewService.BuildPreview(plan, columnWidthMm, rowHeightMm);
 
     /// <summary>Публикует рассчитанную сцену во вьюпорт и обновляет подсказку, либо очищает графику.</summary>
     public void PublishScene(DocumentIdentity? document, ViewportPreviewScene? scene)

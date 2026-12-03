@@ -56,9 +56,13 @@ public sealed partial class NumberingSettingsViewModel : ObservableObject
     [ObservableProperty]
     private string _searchText = string.Empty;
 
-    /// <summary>Допуск полосы ряда, мм (текст); некорректный ввод откатывается к значению из настроек.</summary>
+    /// <summary>Ширина столбца сетки сортировки, мм (текст); некорректный ввод откатывается к значению из настроек.</summary>
     [ObservableProperty]
-    private string _rowToleranceText = "500";
+    private string _columnWidthText = "1000";
+
+    /// <summary>Высота ряда сетки сортировки, мм (текст); некорректный ввод откатывается к значению из настроек.</summary>
+    [ObservableProperty]
+    private string _rowHeightText = "500";
 
     /// <summary>Стартовый номер последовательности (текст, &gt;= 1).</summary>
     [ObservableProperty]
@@ -94,7 +98,8 @@ public sealed partial class NumberingSettingsViewModel : ObservableObject
         _suppressSideEffects = true;
         _selectedCategory = _settingsService.GetCategoryOrDefault(_settings.LastCategoryKey);
         _templateText = _settingsService.GetTemplateForCategory(_settings, _selectedCategory);
-        _rowToleranceText = _settings.RowToleranceMm.ToString("0", CultureInfo.InvariantCulture);
+        _columnWidthText = _settings.ColumnWidthMm.ToString("0", CultureInfo.InvariantCulture);
+        _rowHeightText = _settings.RowHeightMm.ToString("0", CultureInfo.InvariantCulture);
         _startNumberText = _settings.StartNumber.ToString(CultureInfo.InvariantCulture);
         _selectedConflictMode = FindConflictOption(_settings.ConflictResolutionMode);
         _suppressSideEffects = false;
@@ -117,8 +122,11 @@ public sealed partial class NumberingSettingsViewModel : ObservableObject
         _suppressSideEffects = false;
     }
 
-    /// <summary>Возвращает валидный допуск полосы ряда в мм (при ошибке парсинга — значение по умолчанию 500).</summary>
-    public double GetEffectiveRowToleranceMm() => ParseToleranceOrDefault(RowToleranceText, 500.0);
+    /// <summary>Возвращает валидную ширину столбца сетки в мм (при ошибке парсинга — 1000).</summary>
+    public double GetEffectiveColumnWidthMm() => ParseDimensionOrDefault(ColumnWidthText, 1000.0);
+
+    /// <summary>Возвращает валидную высоту ряда сетки в мм (при ошибке парсинга — 500).</summary>
+    public double GetEffectiveRowHeightMm() => ParseDimensionOrDefault(RowHeightText, 500.0);
 
     /// <summary>Возвращает валидный стартовый номер (при ошибке парсинга — 1).</summary>
     public int GetEffectiveStartNumber() => ParseStartNumberOrDefault(StartNumberText, 1);
@@ -193,7 +201,19 @@ public sealed partial class NumberingSettingsViewModel : ObservableObject
         RecomputeRequested?.Invoke(this, false);
     }
 
-    partial void OnRowToleranceTextChanged(string value)
+    partial void OnColumnWidthTextChanged(string value)
+    {
+        if (_suppressSideEffects)
+        {
+            return;
+        }
+
+        UpdateSettingsFromUi();
+        _settingsService.SaveSettings(_settings);
+        RecomputeRequested?.Invoke(this, false);
+    }
+
+    partial void OnRowHeightTextChanged(string value)
     {
         if (_suppressSideEffects)
         {
@@ -250,7 +270,8 @@ public sealed partial class NumberingSettingsViewModel : ObservableObject
     {
         _settings.LastCategoryKey = SelectedCategory.Key;
         _settings.ConflictResolutionMode = SelectedConflictMode.Mode;
-        _settings.RowToleranceMm = ParseToleranceOrDefault(RowToleranceText, _settings.RowToleranceMm);
+        _settings.ColumnWidthMm = ParseDimensionOrDefault(ColumnWidthText, _settings.ColumnWidthMm);
+        _settings.RowHeightMm = ParseDimensionOrDefault(RowHeightText, _settings.RowHeightMm);
         _settings.StartNumber = ParseStartNumberOrDefault(StartNumberText, _settings.StartNumber);
         _settings.Categories[SelectedCategory.Key] = new CategorySettings { Template = TemplateText };
     }
@@ -268,10 +289,10 @@ public sealed partial class NumberingSettingsViewModel : ObservableObject
         return ConflictModes[0];
     }
 
-    private static double ParseToleranceOrDefault(string? raw, double fallback)
+    private static double ParseDimensionOrDefault(string? raw, double fallback)
     {
         if (double.TryParse(raw?.Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out double parsed)
-            && parsed >= 0)
+            && parsed >= 1)
         {
             return parsed;
         }

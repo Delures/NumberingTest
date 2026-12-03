@@ -35,12 +35,14 @@ public sealed class ViewportPreviewBuilder : IViewportPreviewBuilder
     /// Строит 2D-сцену предпросмотра по уровням с автоматическим подбором уровня детализации под <paramref name="maxTotalSegments"/>.
     /// </summary>
     /// <param name="plan">План нумерации (учитываются только элементы с координатами).</param>
-    /// <param name="rowToleranceMm">Высота полосы ряда в миллиметрах.</param>
+    /// <param name="columnWidthMm">Ширина столбца сетки в миллиметрах.</param>
+    /// <param name="rowHeightMm">Высота ряда сетки в миллиметрах.</param>
     /// <param name="maxTotalSegments">Верхний предел числа отрезков в итоговой сцене (минимум 1).</param>
     /// <returns>Готовая сцена предпросмотра или <see cref="ViewportPreviewScene.Empty"/>.</returns>
     public ViewportPreviewScene Build(
         NumberingPlan plan,
-        double rowToleranceMm,
+        double columnWidthMm,
+        double rowHeightMm,
         int maxTotalSegments = DefaultMaxTotalSegments)
     {
         if (plan.Items.Count == 0)
@@ -49,9 +51,8 @@ public sealed class ViewportPreviewBuilder : IViewportPreviewBuilder
         }
 
         int budget = Math.Max(1, maxTotalSegments);
-        double tolerance = Math.Max(0.0, rowToleranceMm);
 
-        List<PreparedPreviewLevel> preparedLevels = _layoutCalculator.PrepareLevels(plan.Items, tolerance);
+        List<PreparedPreviewLevel> preparedLevels = _layoutCalculator.PrepareLevels(plan.Items, columnWidthMm, rowHeightMm);
         if (preparedLevels.Count == 0)
         {
             return ViewportPreviewScene.Empty;
@@ -79,7 +80,6 @@ public sealed class ViewportPreviewBuilder : IViewportPreviewBuilder
             var layer = PreviewLayerSegmentEmitter.EmitLayer(
                 preparedLevels[i],
                 selection.DetailLevel,
-                tolerance,
                 remainingBudget);
 
             if (layer.Segments.Count > 0)
