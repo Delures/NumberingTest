@@ -65,9 +65,9 @@
                         Command="{Binding InsertTokenCommand}"
                         CommandParameter="{}{Уровень}"
                         Style="{StaticResource ChipButton}" />
-                <Button Content="+ {N:000}"
+                <Button Content="+ {N:3}"
                         Command="{Binding InsertTokenCommand}"
-                        CommandParameter="{}{N:000}"
+                        CommandParameter="{}{N:3}"
                         Style="{StaticResource ChipButton}" />
                 <Button Content="+ {N}"
                         Command="{Binding InsertTokenCommand}"

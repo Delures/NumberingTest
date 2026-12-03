@@ -31,8 +31,8 @@ public sealed class JsonSettingsRepositoryTests : IDisposable
             StartNumber = 10,
             Categories =
             {
-                ["Doors"] = new CategorySettings { Template = "Д-{Уровень}-{N:000}" },
-                ["Rooms"] = new CategorySettings { Template = "П-{Уровень}.{N:00}" }
+                ["Doors"] = new CategorySettings { Template = "Д-{Уровень}-{N:3}" },
+                ["Rooms"] = new CategorySettings { Template = "П-{Уровень}.{N:2}" }
             }
         };
 
@@ -43,7 +43,7 @@ public sealed class JsonSettingsRepositoryTests : IDisposable
         Assert.Equal(ConflictResolutionMode.AllowDuplicates, loaded.ConflictResolutionMode);
         Assert.Equal(750, loaded.RowToleranceMm);
         Assert.Equal(10, loaded.StartNumber);
-        Assert.Equal("П-{Уровень}.{N:00}", loaded.Categories["rooms"].Template);
+        Assert.Equal("П-{Уровень}.{N:2}", loaded.Categories["rooms"].Template);
         Assert.Empty(logger.Errors);
     }
 

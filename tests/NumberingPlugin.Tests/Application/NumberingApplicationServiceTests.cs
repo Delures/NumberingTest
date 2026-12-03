@@ -34,7 +34,7 @@ public sealed class NumberingApplicationServiceTests
             selectedElementIds: new long[] { 1 },
             showAllOverride: false,
             searchText: "",
-            templateText: "Д-{Уровень}-{N:000}",
+            templateText: "Д-{Уровень}-{N:3}",
             conflictMode: ConflictResolutionMode.SkipConflictingElements,
             rowToleranceMm: 500,
             startNumber: 1);
@@ -61,7 +61,7 @@ public sealed class NumberingApplicationServiceTests
             selectedElementIds: new long[] { 1 },
             showAllOverride: true,
             searchText: "ДН",
-            templateText: "Д-{N:00}",
+            templateText: "Д-{N:2}",
             conflictMode: ConflictResolutionMode.SkipConflictingElements,
             rowToleranceMm: 500,
             startNumber: 1);
@@ -90,12 +90,12 @@ public sealed class NumberingApplicationServiceTests
         var settings = settingsService.LoadSettings();
         Assert.Equal(rooms.DefaultTemplate, settingsService.GetTemplateForCategory(settings, rooms));
 
-        settings.Categories["Rooms"] = new CategorySettings { Template = "П-{N:00}" };
+        settings.Categories["Rooms"] = new CategorySettings { Template = "П-{N:2}" };
         settingsService.SaveSettings(settings);
 
         var reloaded = settingsService.LoadSettings();
-        Assert.Equal("П-{N:00}", settingsService.GetTemplateForCategory(reloaded, rooms));
-        Assert.True(settingsService.ValidateTemplate("П-{N:00}").IsValid);
+        Assert.Equal("П-{N:2}", settingsService.GetTemplateForCategory(reloaded, rooms));
+        Assert.True(settingsService.ValidateTemplate("П-{N:2}").IsValid);
         Assert.False(settingsService.ValidateTemplate("П-{Bad}").IsValid);
     }
 

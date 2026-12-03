@@ -36,7 +36,7 @@ public sealed class PerformanceBenchmarkTests
         }
 
         var parser = new NumberingTemplateParser();
-        var template = parser.Parse("Д-{Уровень}-{N:000}").Template!;
+        var template = parser.Parse("Д-{Уровень}-{N:3}").Template!;
         var planner = new NumberingPlanner(new RowClusterSpatialSorter());
 
         // Warmup JIT
