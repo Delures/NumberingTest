@@ -28,6 +28,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     private NumberingPlan _currentPlan = new(Array.Empty<PlannedElementNumber>(), 0, 0, 0, 0);
     private bool _isInitialized;
+    private bool _isPlanCurrent;
+    private int _recomputeVersion;
 
     /// <summary>Запись в Revit завершена с пропусками — окно (MainWindow) автоматически показывает сводку.</summary>
     public event EventHandler<ApplyResult>? ApplyCompleted;
@@ -96,6 +98,10 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     /// <summary>Идет фоновая операция (загрузка/запись); блокирует команды.</summary>
     [ObservableProperty]
     private bool _isBusy;
+
+    /// <summary>Идет пересчет плана (таблица показывает последний удачный план).</summary>
+    [ObservableProperty]
+    private bool _isRecomputing;
 
     /// <summary>Инициализирует координирующий ViewModel и подписывается на события Revit и дочерних ViewModel.</summary>
     public MainViewModel(
@@ -182,11 +188,15 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     partial void OnIsBusyChanged(bool value) => NotifyCommands();
 
+    partial void OnIsRecomputingChanged(bool value) => NotifyCommands();
+
     [RelayCommand]
     private Task RefreshAsync() => ReloadActiveCategoryAsync();
 
     private bool CanApply() =>
         !IsBusy
+        && !IsRecomputing
+        && _isPlanCurrent
         && Document.HasValidDocument
         && !Settings.HasTemplateErrors
         && Document.CurrentDocument is not null
@@ -196,7 +206,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     [RelayCommand(CanExecute = nameof(CanApply))]
     private async Task ApplyAsync()
     {
-        if (Document.CurrentDocument is null || Settings.HasTemplateErrors || _currentPlan.ToWriteCount == 0)
+        if (Document.CurrentDocument is null || Settings.HasTemplateErrors || !_isPlanCurrent || _currentPlan.ToWriteCount == 0)
         {
             return;
         }
@@ -262,6 +272,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     {
         _scopeTracker.Clear();
         _currentPlan = new NumberingPlan(Array.Empty<PlannedElementNumber>(), 0, 0, 0, 0);
+        _isPlanCurrent = false;
         Rows.ReplaceAll(Array.Empty<ElementRowViewModel>());
         TotalCategoryCount = 0;
         VisibleCount = 0;
@@ -279,70 +290,131 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     private void ScheduleRecompute(bool immediate = false)
     {
+        InvalidatePlan();
         _ = _recomputeRunner.RunAsync(RecomputePlanNowAsync, immediate ? 0 : _debounceMs);
     }
 
-    private async Task RecomputePlanNowAsync(CancellationToken ct)
+    /// <summary>Помечает план неактуальным, не убирая его с экрана: «Применить» гаснет до завершения пересчёта.</summary>
+    private void InvalidatePlan()
     {
-        var allElements = _scopeTracker.AllElements;
-        var selectedIds = _scopeTracker.SelectedInCategoryIds.ToArray();
-        bool showAll = Settings.ShowAllOverride;
-        string search = Settings.SearchText;
-        string template = Settings.TemplateText;
-        var conflictMode = Settings.SelectedConflictMode.Mode;
-        double columnWidthMm = Settings.GetEffectiveColumnWidthMm();
-        double rowHeightMm = Settings.GetEffectiveRowHeightMm();
-        int startNumber = Settings.GetEffectiveStartNumber();
-        bool previewActive = ViewportPreview.ShouldBuildScene(Document.HasValidDocument);
-        var docForPreview = Document.CurrentDocument;
-
-        var (computation, rowVms, previewScene) = await Task.Run(() =>
-        {
-            ct.ThrowIfCancellationRequested();
-            var calc = _appService.ComputePlan(
-                allElements,
-                selectedIds,
-                showAll,
-                search,
-                template,
-                conflictMode,
-                columnWidthMm,
-                rowHeightMm,
-                startNumber);
-
-            ct.ThrowIfCancellationRequested();
-            var rows = new List<ElementRowViewModel>(calc.Plan.Items.Count);
-            for (int i = 0; i < calc.Plan.Items.Count; i++)
-            {
-                rows.Add(new ElementRowViewModel(calc.Plan.Items[i]));
-            }
-
-            ct.ThrowIfCancellationRequested();
-            ViewportPreviewScene? scene = previewActive && docForPreview is not null
-                ? ViewportPreview.BuildScene(calc.Plan, columnWidthMm, rowHeightMm)
-                : null;
-
-            return (calc, rows, scene);
-        }, ct);
-
-        if (ct.IsCancellationRequested)
+        if (!_isPlanCurrent)
         {
             return;
         }
 
-        _currentPlan = computation.Plan;
-        Rows.ReplaceAll(rowVms);
-
-        VisibleCount = computation.VisibleCount;
-        ToWriteCount = computation.Plan.ToWriteCount;
-        ConflictCount = computation.Plan.ConflictCount;
-        SkippedCount = computation.Plan.SkippedCount;
-        UnchangedCount = computation.Plan.UnchangedCount;
-        IsSelectionScopeActive = computation.IsSelectionScopeActive;
-        ScopeDescription = _scopeTracker.FormatScopeDescription(computation, showAll);
-
-        ViewportPreview.PublishScene(Document.CurrentDocument, previewScene);
+        _isPlanCurrent = false;
         NotifyCommands();
+    }
+
+    private async Task RecomputePlanNowAsync(CancellationToken ct)
+    {
+        var version = Interlocked.Increment(ref _recomputeVersion);
+        IsRecomputing = true;
+
+        try
+        {
+            var allElements = _scopeTracker.AllElements;
+            var selectedIds = _scopeTracker.SelectedInCategoryIds.ToArray();
+            bool showAll = Settings.ShowAllOverride;
+            string search = Settings.SearchText;
+            string template = Settings.TemplateText;
+            var conflictMode = Settings.SelectedConflictMode.Mode;
+            double columnWidthMm = Settings.GetEffectiveColumnWidthMm();
+            double rowHeightMm = Settings.GetEffectiveRowHeightMm();
+            int startNumber = Settings.GetEffectiveStartNumber();
+            bool previewActive = ViewportPreview.ShouldBuildScene(Document.HasValidDocument);
+            var docForPreview = Document.CurrentDocument;
+
+            var (computation, previewScene) = await Task.Run(() =>
+            {
+                ct.ThrowIfCancellationRequested();
+                var calc = _appService.ComputePlan(
+                    allElements,
+                    selectedIds,
+                    showAll,
+                    search,
+                    template,
+                    conflictMode,
+                    columnWidthMm,
+                    rowHeightMm,
+                    startNumber);
+
+                ct.ThrowIfCancellationRequested();
+                ViewportPreviewScene? scene = previewActive && docForPreview is not null
+                    ? ViewportPreview.BuildScene(calc.Plan, columnWidthMm, rowHeightMm)
+                    : null;
+
+                return (calc, scene);
+            }, ct);
+
+            // Пока считали, пришёл более новый запрос — результат устарел, не публикуем.
+            if (ct.IsCancellationRequested || version != Volatile.Read(ref _recomputeVersion))
+            {
+                return;
+            }
+
+            _currentPlan = computation.Plan;
+            _isPlanCurrent = true;
+            ApplyRows(computation.Plan);
+
+            VisibleCount = computation.VisibleCount;
+            ToWriteCount = computation.Plan.ToWriteCount;
+            ConflictCount = computation.Plan.ConflictCount;
+            SkippedCount = computation.Plan.SkippedCount;
+            UnchangedCount = computation.Plan.UnchangedCount;
+            IsSelectionScopeActive = computation.IsSelectionScopeActive;
+            ScopeDescription = _scopeTracker.FormatScopeDescription(computation, showAll);
+
+            ViewportPreview.PublishScene(Document.CurrentDocument, previewScene);
+            NotifyCommands();
+        }
+        finally
+        {
+            if (version == Volatile.Read(ref _recomputeVersion))
+            {
+                IsRecomputing = false;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Показывает план: если состав и порядок элементов не изменились — обновляет строки на месте
+    /// (без Reset и потери прокрутки), иначе — одна замена содержимого.
+    /// </summary>
+    private void ApplyRows(NumberingPlan plan)
+    {
+        var items = plan.Items;
+
+        if (Rows.Count == items.Count)
+        {
+            bool sameOrder = true;
+            for (int i = 0; i < items.Count; i++)
+            {
+                if (Rows[i].ElementId != items[i].Element.Id)
+                {
+                    sameOrder = false;
+                    break;
+                }
+            }
+
+            if (sameOrder)
+            {
+                for (int i = 0; i < items.Count; i++)
+                {
+                    Rows[i].Update(items[i]);
+                }
+
+                return;
+            }
+        }
+
+        var rows = new List<ElementRowViewModel>(items.Count);
+        for (int i = 0; i < items.Count; i++)
+        {
+            rows.Add(new ElementRowViewModel(items[i]));
+        }
+
+        Rows.ReplaceAll(rows);
     }
 
     private void NotifyCommands()

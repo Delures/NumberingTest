@@ -24,8 +24,9 @@ public sealed class DebouncedAsyncRunner : IDisposable
             return;
         }
 
+        // Отменяем предыдущий запуск, но НЕ Dispose его CTS здесь: устаревший расчёт ещё использует
+        // токен (Task.Delay / work), а преждевременный Dispose даёт ObjectDisposedException.
         _currentCts?.Cancel();
-        _currentCts?.Dispose();
         var cts = new CancellationTokenSource();
         _currentCts = cts;
 
@@ -49,8 +50,12 @@ public sealed class DebouncedAsyncRunner : IDisposable
         {
             if (ReferenceEquals(_currentCts, cts))
             {
+                _currentCts = null;
                 onFinishedIfLatest?.Invoke();
             }
+
+            // Освобождаем собственный CTS — к этому моменту его токен уже никто не использует.
+            cts.Dispose();
         }
     }
 
@@ -58,11 +63,10 @@ public sealed class DebouncedAsyncRunner : IDisposable
     public void Cancel()
     {
         _currentCts?.Cancel();
-        _currentCts?.Dispose();
         _currentCts = null;
     }
 
-    /// <summary>Отменяет незавершенную операцию и освобождает ресурсы.</summary>
+    /// <summary>Отменяет незавершенную операцию и помечает раннер остановленным.</summary>
     public void Dispose()
     {
         _disposed = true;
