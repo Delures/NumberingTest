@@ -8,6 +8,7 @@ using NumberingPlugin.Application.Services;
 using NumberingPlugin.Domain.Services;
 using NumberingPlugin.Revit.Categories;
 using NumberingPlugin.Revit.Services;
+using NumberingPlugin.UI.Infrastructure;
 using NumberingPlugin.UI.ViewModels;
 using NumberingPlugin.UI.Views;
 
@@ -23,6 +24,7 @@ internal sealed class PluginHost : IDisposable
     private readonly RevitDocumentEventsBridge _eventsBridge;
     private readonly RevitExternalEventQueue _eventQueue;
     private readonly RevitGridPreviewServer _gridPreviewServer;
+    private readonly StaDispatcherThread _uiThread;
     private MainWindow? _window;
 
     /// <summary>Единственный экземпляр хоста; null до <see cref="Start"/> и после <see cref="Stop"/>.</summary>
@@ -35,6 +37,10 @@ internal sealed class PluginHost : IDisposable
         _eventsBridge = serviceProvider.GetRequiredService<RevitDocumentEventsBridge>();
         _eventQueue = serviceProvider.GetRequiredService<RevitExternalEventQueue>();
         _gridPreviewServer = serviceProvider.GetRequiredService<RevitGridPreviewServer>();
+
+        // Выделенный STA-поток для окна: Revit API остаётся на главном потоке (через ExternalEvent),
+        // а окно и прогресс-бар крутят собственный Dispatcher даже во время долгой транзакции записи.
+        _uiThread = new StaDispatcherThread();
     }
 
     /// <summary>
@@ -97,6 +103,15 @@ internal sealed class PluginHost : IDisposable
     /// </summary>
     public void ShowOrActivateWindow(UIApplication uiApp)
     {
+        // HWND Revit читаем в главном потоке (обращение к Revit API), а окно создаём/показываем
+        // уже в выделенном UI-потоке — иначе WPF-окно нельзя было бы там держать.
+        IntPtr ownerHandle = uiApp.MainWindowHandle;
+        _uiThread.Invoke(() => ShowOrActivateWindowOnUiThread(ownerHandle));
+    }
+
+    /// <summary>Создаёт (при необходимости) и активирует окно — выполняется только в UI-потоке.</summary>
+    private void ShowOrActivateWindowOnUiThread(IntPtr ownerHandle)
+    {
         if (_window is null || !PresentationSource.FromVisual(_window)?.IsDisposed == false)
         {
             _window = _serviceProvider.GetRequiredService<MainWindow>();
@@ -104,7 +119,7 @@ internal sealed class PluginHost : IDisposable
 
         new WindowInteropHelper(_window)
         {
-            Owner = uiApp.MainWindowHandle
+            Owner = ownerHandle
         };
 
         if (_window.WindowState == WindowState.Minimized)
@@ -115,13 +130,9 @@ internal sealed class PluginHost : IDisposable
         if (!_window.IsVisible)
         {
             _window.Show();
-            _window.RefreshOnActivate();
-        }
-        else
-        {
-            _window.RefreshOnActivate();
         }
 
+        _window.RefreshOnActivate();
         _window.Activate();
     }
 
@@ -143,12 +154,15 @@ internal sealed class PluginHost : IDisposable
     {
         try
         {
-            if (_window is not null)
+            _uiThread.Invoke(() =>
             {
-                _window.AllowClose = true;
-                _window.Close();
-                _window = null;
-            }
+                if (_window is not null)
+                {
+                    _window.AllowClose = true;
+                    _window.Close();
+                    _window = null;
+                }
+            });
         }
         catch
         {
@@ -160,6 +174,7 @@ internal sealed class PluginHost : IDisposable
         _gridPreviewServer.Unregister();
         _gridPreviewServer.Dispose();
         _eventQueue.Dispose();
+        _uiThread.Dispose();
         _serviceProvider.Dispose();
     }
 }
