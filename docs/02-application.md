@@ -120,7 +120,7 @@ void Performance(string operationName, long elapsedMs, string? details = null);
 | `ApplyWithReloadResult(ApplyResult, CategoryLoadResult?)` | запись + свежие данные | UI сразу видит фактические значения без второго запроса |
 | `ElementWriteItem(ElementId, ElementName, NewValue)` | одна запись | имя нужно для сообщений о пропусках |
 | `NumberingApplyRequest(ExpectedDocument, CategoryKey, Items)` | запрос на запись | `ExpectedDocument` — проверка «документ не сменился» |
-| `PluginSettings` | `LastCategoryKey`, `ConflictResolutionMode`, `RowToleranceMm`, `StartNumber`, `Categories` | то, что сохраняется между сеансами |
+| `PluginSettings` | `LastCategoryKey`, `ConflictResolutionMode`, `ColumnWidthMm`, `RowHeightMm`, `StartNumber`, `Categories` | то, что сохраняется между сеансами |
 | `CategorySettings` | `Template` | пользовательский шаблон категории |
 
 ### 2.1. `PluginSettings` — детали
@@ -133,7 +133,7 @@ void Performance(string operationName, long elapsedMs, string? details = null);
   «сохранённый» экземпляр до явного сохранения. Используется в `InMemorySettingsRepository`
   и как образец семантики персистентности.
 
-`LastCategoryKey`/`RowToleranceMm`/`StartNumber` валидируются при загрузке в
+`LastCategoryKey`/`ColumnWidthMm`/`RowHeightMm`/`StartNumber` валидируются при загрузке в
 `JsonSettingsRepository.Load` (а не в сеттере) — так «битые» значения в файле не ломают UI,
 а тихо исправляются на дефолт.
 
@@ -162,7 +162,7 @@ void Performance(string operationName, long elapsedMs, string? details = null);
    validation = _templateParser.Parse(templateText)
 
    если шаблон валиден:
-       plan = _numberingPlanner.BuildPlan(allElements, visible, template, conflictMode, tolerance, startNumber)
+       plan = _numberingPlanner.BuildPlan(allElements, visible, template, conflictMode, columnWidthMm, rowHeightMm, startNumber)
    иначе:
        plan = «запасной» план: все visible со статусом Unchanged и пустым PlannedValue,
               ToWriteCount = 0, UnchangedCount = visible.Count
@@ -204,7 +204,7 @@ void Performance(string operationName, long elapsedMs, string? details = null);
 
 **Файл:** `Services/ViewportPreviewApplicationService.cs` (56 строк).
 
-- `BuildPreview(plan, rowToleranceMm)` → `IViewportPreviewBuilder.Build` + `[PERF]`
+- `BuildPreview(plan, columnWidthMm, rowHeightMm)` → `IViewportPreviewBuilder.Build` + `[PERF]`
   (`BuildViewportPreview: N ms | Layers=..., Segments=..., Simplified=...`). Чистая математика,
   безопасна в фоне.
 - `UpdatePreviewAsync(document, scene, ct)` / `ClearPreviewAsync(ct)` — прокси в `IViewportPreviewService`.
@@ -243,7 +243,7 @@ void Performance(string operationName, long elapsedMs, string? details = null);
 - `Load()`:
   - нет файла / пусто / `null` после десериализации → `new PluginSettings()`;
   - словарь категорий пересоздаётся с `OrdinalIgnoreCase`;
-  - `RowToleranceMm < 0` → 500; `StartNumber < 1` → 1;
+  - `ColumnWidthMm < 1` → 1000; `RowHeightMm < 1` → 500; `StartNumber < 1` → 1;
   - исключение → лог `Error`, `TryBackupCorruptFile()` (копия `settings.json.corrupt.<ts>.bak`),
     возврат дефолтов. То есть плагин **никогда не падает** из-за настроек.
 - `Save()`:

@@ -1,13 +1,12 @@
 ﻿# NumberingPlugin — карта репозитория и документация по слоям
 
-> ⚠️ **Важно:** документы `01`–`06` описывают состояние **до** реворка v2 (ветка `rework/v2`).
-> В v2 изменились: синтаксис шаблона (`{N:3}` вместо `{N:000}`, экранирование `\{`), сортировка
-> (регулярная сетка `SpatialGridSorter` вместо `RowClusterSpatialSorter`), настройки
-> (`ColumnWidthMm`/`RowHeightMm` вместо `RowToleranceMm`), предпросмотр (ячейки сетки вместо полос),
-> UI (`IsPlanCurrent`, in-place строки, прогресс/отмена, автообновление по `DocumentChanged`).
-> Актуальное описание изменений — в [PLAN.md](PLAN.md) и [07-cross-version-analysis.md](07-cross-version-analysis.md);
-> сам код — источник истины. Разделы, не затронутые реворком (Revit-адаптер, Worksharing,
-> DirectContext3D-подсистема, тесты, сборка), по-прежнему актуальны.
+> **Статус:** документы `01`–`05` описывают **текущее финальное состояние** кода:
+> регулярная сетка `SpatialGridSorter` (`ColumnWidthMm` × `RowHeightMm`), синтаксис `{N:3}` с
+> экранированием `\{`, предпросмотр ровными ячейками сетки, UI на отдельном STA-потоке с
+> прогрессом/отменой и недетерминированным индикатором «Применение транзакции...».
+> `06-review-findings.md` — исторический снимок ревью до реворка; `07-cross-version-analysis.md` —
+> сравнительный разбор с соседней версией (там `{N:000}`/полосы упоминаются как «было»).
+> Источник истины — код и [README.md](../README.md).
 
 Документ описывает проект «как он есть в коде», а не как он задумывался: каждый тип, его роль,
 кто его создаёт, кто вызывает и на какие места стоит смотреть при доработке.
@@ -69,7 +68,7 @@
             → ElementSearchFilter.Filter → (охват: выделение или вся категория)
             → ITemplateParser.Parse
             → INumberingPlanner.BuildPlan
-              → ISpatialSorter.SortWithinLevel (ряды сверху вниз, элементы слева направо)
+              → ISpatialSorter.SortWithinLevel (регулярная сетка: ряды по RowHeightMm сверху вниз, элементы слева направо)
               → конфликты с номерами вне охвата
           → маппинг в ElementRowViewModel → RangeObservableCollection.ReplaceAll (один Reset)
           → ViewportPreviewApplicationService.BuildPreview (если включена «Сетка на виде»)
@@ -87,16 +86,17 @@
 
 ## Ключевые сквозные договорённости
 
-1. **Единицы:** внутри приложения всё в миллиметрах (`Point3D`, `Position`, допуск ряда).
+1. **Единицы:** внутри приложения всё в миллиметрах (`Point3D`, `Position`, ширина столбца и высота ряда сетки).
    Перевод `feet ↔ mm` — только в адаптере Revit (`304.8`), в двух местах: `RevitDocumentReader`
    и `RevitElementLocationExtractor`, плюс `RevitPreviewViewResolver.MmToFeet` для DirectContext3D.
 2. **Id:** везде `long` (числовое значение `ElementId`). Конвертация спрятана в
    `RevitApiExtensions.GetIdValue/ToElementId` и работает и на `int`-API (2021–2023), и на `long`-API (2024+).
 3. **Детерминизм:** любой порядок, влияющий на номера, заканчивается tie-breaker по `Element.Id`.
 4. **UI не блокируется:** всё, что читает/пишет модель, идёт через `ExternalEvent`
-   (главный поток Revit); вся математика — в `Task.Run`.
-5. **Потоки:** события Revit приходят на главный поток Revit; `UiThreadDispatcher` страхует,
-   если реализация порта поднимет событие из другого потока.
+   (главный поток Revit); вся математика — в `Task.Run`. Само окно живёт на отдельном
+   STA-потоке (`StaDispatcherThread`), поэтому остаётся отзывчивым во время длинной записи.
+5. **Потоки:** события Revit приходят на главный поток Revit; `UiThreadDispatcher` маршалит
+   их в UI-поток (захваченный `SynchronizationContext`).
 6. **Ошибки не всплывают в Revit:** в адаптере Revit почти каждый обработчик/рендер обёрнут
    в `try/catch` с логом, чтобы не уронить процесс `Revit.exe`.
 
@@ -105,7 +105,7 @@
 | Вопрос | Файл |
 | :--- | :--- |
 | Как формируется номер по шаблону | `src/NumberingPlugin.Domain/Services/NumberingTemplateParser.cs`, `Domain/Models/NumberingTemplate.cs` |
-| Почему элемент встал в такой ряд | `Domain/Services/RowClusterSpatialSorter.cs` |
+| Почему элемент встал в такую ячейку сетки | `Domain/Services/SpatialGridSorter.cs` |
 | Почему конфликт/пропуск/«недоступен» | `Domain/Services/NumberingPlanner.cs`, `Domain/Models/PlannedElementStatus.cs` |
 | Почему запись отменилась | `Revit/Services/RevitDocumentWriter.cs` (`TryValidateTargetDocument`) |
 | Почему сетка упростилась | `Domain/Services/Preview/PreviewDetailLevelSelector.cs` |

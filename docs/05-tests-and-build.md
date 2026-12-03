@@ -7,31 +7,30 @@
 без Revit вообще (важное архитектурное свойство: всё, что нельзя протестировать без Revit,
 изолировано в одном проекте).
 
-Фактический прогон на момент ревью:
+Фактический прогон (актуально):
 
 ```text
 dotnet test tests\NumberingPlugin.Tests\NumberingPlugin.Tests.csproj -c R2025
-Пройдено: 64, не пройдено: 0, пропущено: 0 (716 ms)
+Пройдено: 63, не пройдено: 0, пропущено: 0
 ```
-
-> В README указано «53 теста» — цифра устарела. См. findings.
 
 ### 1.1. Состав по файлам
 
-| Файл | Тестов | Что проверяет |
-| :--- | :--- | :--- |
-| `Domain/NumberingTemplateParserTests.cs` | 14 | валидные шаблоны, регистронезависимые токены, `{{}}`, пустой ввод, 8 видов ошибок |
-| `Domain/SpatialPointSelectorTests.cs` | 5 | вертикальная стена, горизонтальная с шумом (`Y` отличается на 0.4 мм), диагональ/тесселяция, пустой список |
-| `Domain/RowClusterSpatialSorterTests.cs` | 8 | порядок рядов/элементов, неразмещённые в конце по Id, детерминизм при равных координатах, `ClusterWithinLevel` с границами, «волна», «лесенка», разрыв > допуска, допуск 0 |
-| `Domain/NumberingPlannerTests.cs` | 3 | сброс счётчика и порядок уровней + «Без уровня», обе стратегии конфликтов, read-only сохраняет слот |
-| `Domain/ViewportPreviewBuilderTests.cs` | 13 | пустой план, полный набор сегментов, `tolerance=0`, 7 бюджетов (160/55/40/28/25/20/3) с проверкой «не превысили», 15 000 элементов, `VisualCenter` ≠ `Position`, растянутый ряд |
-| `Domain/ElementSearchFilterTests.cs` | 1 | поиск по Id/имени/уровню/значению, регистр, `"без уровня"`, пробельный запрос |
-| `Domain/PerformanceBenchmarkTests.cs` | 1 | 15k: поиск < 250 мс, полный план < 1000 мс (с JIT-warmup) |
-| `Application/JsonSettingsRepositoryTests.cs` | 2 | round-trip всех настроек + per-category шаблонов с регистронезависимым ключом; повреждённый JSON → лог + `.bak` + дефолты |
-| `Application/NumberingApplicationServiceTests.cs` | 4 | неявный охват по выделению + конфликт вне охвата; `ShowAllOverride` + поиск; `NumberingSettingsService` (категория по ключу, fallback, шаблоны, сохранение); `ViewportPreviewApplicationService` (build/update/clear) |
-| `UI/MainViewModelTests.cs` | 9 | инициализация, мгновенная блокировка при ошибке шаблона, охват по выделению + «Показать все», закрытие документа, чистая запись без модалки, только предупреждения, пропуски → автооткрытие, переключатель сетки, скрытие окна/закрытие документа → очистка |
-| `UI/UiComponentsTests.cs` | 3 | `SelectionScopeTracker` (пересечение, 3 варианта описания, `Clear`), `ApplySummaryStateViewModel` (флаги, `CanExecute`, `Reset`), `DebouncedAsyncRunner` (отмена предыдущего, `onFinishedIfLatest` один раз) |
-| `UI/WindowBindingsTests.cs` | 1 | реальный рендер `MainWindow` + `ApplySummaryWindow` в STA-потоке, поиск ошибок биндинга через `PresentationTraceSources`, проверка, что все 5 UserControl присутствуют в дереве |
+| Файл | Что проверяет |
+| :--- | :--- |
+| `Domain/NumberingTemplateParserTests.cs` | валидные шаблоны, регистронезависимые токены, `\{`/`\}`, пустой ввод, все виды ошибок |
+| `Domain/SpatialPointSelectorTests.cs` | верхняя-левая точка для вертикальных/горизонтальных/кривых стен, устойчивость к субмиллиметровому шуму |
+| `Domain/SpatialGridSorterTests.cs` | регулярная сетка `ColumnWidthMm × RowHeightMm`, порядок рядов/столбцов, неразмещённые в конце по Id, детерминизм |
+| `Domain/NumberingPlannerTests.cs` | сброс счётчика и порядок уровней + «Без уровня», обе стратегии конфликтов, read-only сохраняет слот |
+| `Domain/ViewportPreviewBuilderTests.cs` | пустой план, состав сегментов, 7 бюджетов (160/55/40/28/25/20/3) с проверкой «не превысили», 15 000 элементов, `VisualCenter` ≠ `Position` |
+| `Domain/ElementSearchFilterTests.cs` | поиск по Id/имени/уровню/значению, регистр, «без уровня», пробельный запрос |
+| `Domain/PerformanceBenchmarkTests.cs` | 15k: поиск < 250 мс, полный план < 1000 мс (с JIT-warmup) |
+| `Application/JsonSettingsRepositoryTests.cs` | round-trip настроек + per-category шаблонов и `ColumnWidthMm`/`RowHeightMm`; повреждённый JSON → лог + `.bak` + дефолты |
+| `Application/NumberingApplicationServiceTests.cs` | неявный охват по выделению + конфликт вне охвата; `ShowAllOverride` + поиск; настройки; предпросмотр (build/update/clear) |
+| `UI/MainViewModelTests.cs` | инициализация, блокировка при ошибке шаблона, охват по выделению + «Показать все», закрытие документа, запись/сводка, переключатель сетки, скрытие окна |
+| `UI/UiComponentsTests.cs` | `SelectionScopeTracker`, `ApplySummaryStateViewModel`, `DebouncedAsyncRunner` |
+| `UI/WindowBindingsTests.cs` | реальный рендер `MainWindow` + `ApplySummaryWindow` в STA-потоке, поиск ошибок биндинга, все 5 UserControl в дереве |
+| `UI/StaDispatcherThreadTests.cs` | `Invoke`/`Post` выполняются на выделенном STA-потоке, `Post` не блокирует вызывающий поток |
 
 ### 1.2. Фейки (`tests/.../Fakes`)
 
@@ -100,24 +99,20 @@ portable PDB. Для `net48` подключается `Microsoft.NETFramework.Re
 
 ### 2.3. Сборка и установка
 
-```powershell
-dotnet build NumberingPlugin.sln -c R2024
-.\scripts\install-addin.ps1 -RevitVersion 2024
-```
+Одним кликом: `install.cmd <Version>` (обёртка с `-ExecutionPolicy Bypass`, без прав администратора)
+или напрямую `.\scripts\install-addin.ps1 -RevitVersion <Version>`. Флаги: `-SkipBuild` (без
+пересборки), `-Uninstall` (удалить), `-Force` (игнорировать проверку «Revit запущен»), `All` (все версии).
 
 Скрипт:
 
-1. `dotnet build ... -c R<Version>`, проверка `$LASTEXITCODE`;
-2. `New-Item -Force` каталога `%AppData%\Autodesk\Revit\Addins\<Version>\NumberingPlugin`;
-3. `Copy-Item ... -Recurse -Force` содержимого `bin\R<Version>` туда;
-4. копирование `Manifests\NumberingPlugin.addin` в `...\Addins\<Version>\`.
+1. проверяет, что Revit не запущен (иначе DLL заблокированы) — просит закрыть (`-Force` отключает);
+2. `dotnet build ... -c R<Version>` (если не `-SkipBuild`), проверка `$LASTEXITCODE`;
+3. **очищает** каталог `%AppData%\Autodesk\Revit\Addins\<Version>\NumberingPlugin` (идемпотентность —
+   старые DLL не накапливаются);
+4. копирует содержимое `bin\R<Version>` туда и манифест `Manifests\NumberingPlugin.addin` в `...\Addins\<Version>\`.
 
-Замечания:
-
-- каталог назначения **не очищается** — после переименования/удаления сборок в нём останутся
-  старые DLL (обычно безвредно, но может путать при отладке);
-- манифест использует относительный путь `NumberingPlugin\NumberingPlugin.Revit.dll`, поэтому
-  имя папки `NumberingPlugin` менять нельзя без правки манифеста.
+Замечание: манифест использует относительный путь `NumberingPlugin\NumberingPlugin.Revit.dll`,
+поэтому имя папки `NumberingPlugin` менять нельзя без правки манифеста.
 
 ### 2.4. Манифест
 
@@ -134,7 +129,7 @@ dotnet build NumberingPlugin.sln -c R2024
 3. Выделить элементы категории → таблица переключается в «Выбрано в модели», бейдж охвата синий.
 4. «Показать все» → охват «видимые в таблице», бейдж серый.
 5. Ввести невалидный шаблон → поле краснеет, текст ошибки под полем, «Применить» недоступен.
-6. «Сетка на виде» → на плане видны полосы/маршрут/цифры; переключение вида на другой этаж
+6. «Сетка на виде» → на плане видны ровные ячейки сетки/маршрут/цифры; переключение вида на другой этаж
    показывает только соответствующий слой; 3D — все уровни.
 7. «Применить» → один шаг Undo; таблица показывает значения из модели; при пропусках
    автоматически открывается сводка.

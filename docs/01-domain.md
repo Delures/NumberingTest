@@ -44,7 +44,7 @@
 а в номер это попало бы с пробелами и скобками — поэтому для шаблона отдельное «слитное» значение.
 
 **Кто создаёт:** `RevitDocumentReader.ReadCategory` (в тестах — руками).
-**Кто читает:** `RowClusterSpatialSorter`, `NumberingPlanner`, `ElementSearchFilter`,
+**Кто читает:** `SpatialGridSorter`, `NumberingPlanner`, `ElementSearchFilter`,
 `PreviewLevelLayoutCalculator`, `ElementRowViewModel`, `SelectionScopeTracker`.
 
 > ⚠️ XML-док параметра `Position` утверждает «для стен — левый верхний угол». Фактически стены
@@ -85,9 +85,9 @@
 | Тип | Файл | Роль |
 | :--- | :--- | :--- |
 | `TemplateToken` (abstract record) | `Models/TemplateToken.cs` | базовый тип токена |
-| `LiteralToken(string Text)` | `Models/LiteralToken.cs` | литеральный текст, `{{`/`}}` уже раскрыты |
+| `LiteralToken(string Text)` | `Models/LiteralToken.cs` | литеральный текст, `\{`/`\}` уже раскрыты |
 | `LevelToken` | `Models/LevelToken.cs` | `{Уровень}` / `{Level}` |
-| `SequenceToken(int PaddingWidth)` | `Models/SequenceToken.cs` | `{N}` → 1, `{N:000}` → 3 (1…9) |
+| `SequenceToken(int? PaddingWidth)` | `Models/SequenceToken.cs` | `{N}` → без паддинга, `{N:3}` → минимальная ширина 3 (1…9) |
 
 `NumberingTemplate` (`Models/NumberingTemplate.cs`) — результат разбора: `RawPattern` + `Tokens`.
 Единственный содержательный метод — `Format(string levelName, int sequenceNumber)`:
@@ -139,12 +139,12 @@
 
 ### 1.6. Пространственные структуры
 
-**`SpatialRowCluster(int RowIndex, double AnchorYMm, double BandBottomYMm, IReadOnlyList<ElementSnapshot> Elements)`**
-и **`SpatialLevelClustering(Rows, Unpositioned)`** (`Models/SpatialRowCluster.cs`).
+**`GridRowCluster(int RowIndex, double TopY, double BottomY, IReadOnlyList<ElementSnapshot> Elements)`**
+и **`SpatialGridLevel(MinX, MaxX, MinY, MaxY, Rows, ColumnXs, Unpositioned)`** (`Models/SpatialGridLevel.cs`).
 
-Пара `AnchorYMm` / `BandBottomYMm` — не декоративная: по ней предпросмотр рисует полосу ряда.
-Это `max(lastElementY - tolerance, anchorY - 2*tolerance)`, то есть фактическая нижняя граница
-отсечения, посчитанная по тому же правилу, по которому сортировщик решал, что элемент ещё «в ряду».
+`TopY`/`BottomY` — границы ряда регулярной сетки (`rowHeightMm`), `ColumnXs` — внутренние
+вертикальные границы столбцов (`columnWidthMm`). По этим полям предпросмотр рисует ровные
+ячейки сетки, совпадающие с порядком нумерации.
 
 ---
 
@@ -152,7 +152,7 @@
 
 | Тип | Файл | Роль |
 | :--- | :--- | :--- |
-| `PreviewLineKind` (enum, 12 значений) | `Models/PreviewLineKind.cs` | семантика отрезка: полоса/ось/граница/сторона, маршрут в ряду, перенос между рядами, стрелка, стартовый/обычный/конфликтный/read-only маркер, столбец сетки, штрих цифры |
+| `PreviewLineKind` (enum, 12 значений) | `Models/PreviewLineKind.cs` | семантика отрезка: граница ряда, сторона ячейки, столбец сетки, маршрут в ряду, перенос между рядами, стрелка, стартовый/обычный/конфликтный/read-only маркер, штрих цифры |
 | `PreviewSegment2D` (readonly record struct) | `Models/PreviewSegment2D.cs` | отрезок X1/Y1→X2/Y2 + `Kind` |
 | `LevelPreviewLayer` | `Models/LevelPreviewLayer.cs` | слой одного уровня: габариты (`MinX/MaxX/MinY/MaxY`), `RowCount`, `ElementCount`, `Segments` |
 | `ViewportPreviewScene` | `Models/ViewportPreviewScene.cs` | набор слоёв + `TotalSegments`, `MaxSegmentsBudget`, `IsSimplified`, `SimplificationNote`; статический `Empty`, свойство `IsEmpty` |
@@ -175,10 +175,10 @@
 
 ```text
 template  := ( literal | escape | level | sequence )*
-literal   := любой символ кроме { и }
-escape    := '{{' → '{'   |   '}}' → '}'
+literal   := любой символ кроме { , } и \
+escape    := '\{' → '{'  |  '\}' → '}'  |  '\\' → '\'
 level     := '{' ('Уровень'|'Level') '}'          (без учёта регистра)
-sequence  := '{' 'N' '}' | '{' 'N' ':' '0'{1,9} '}'
+sequence  := '{' 'N' '}' | '{' 'N' ':' digit{1,9} '}'
 ```
 
 Ключевые детали реализации:
@@ -200,39 +200,32 @@ sequence  := '{' 'N' '}' | '{' 'N' ':' '0'{1,9} '}'
 
 ---
 
-### 2.2. `ISpatialSorter` + `RowClusterSpatialSorter`
+### 2.2. `ISpatialSorter` + `SpatialGridSorter`
 
-**Файл:** `Services/RowClusterSpatialSorter.cs` (251 строка).
+**Файл:** `Services/SpatialGridSorter.cs`.
 
 Два метода:
 
-- `SortWithinLevel(elements, rowToleranceMm)` — плоский список в порядке нумерации;
+- `SortWithinLevel(elements, columnWidthMm, rowHeightMm)` — плоский список в порядке нумерации;
   используется планировщиком.
-- `ClusterWithinLevel(elements, rowToleranceMm)` — те же ряды, но как структура с границами
-  (`SpatialRowCluster`); используется построителем предпросмотра, чтобы полосы совпадали с нумерацией.
+- `ClusterWithinLevel(elements, columnWidthMm, rowHeightMm)` — та же регулярная сетка, но как
+  структура с границами (`SpatialGridLevel`); используется построителем предпросмотра, чтобы
+  ячейки сетки совпадали с нумерацией.
 
 Алгоритм (одинаковый в обоих методах):
 
-1. Разделить на `positioned` / `unpositioned` (`SplitAndSort`).
-2. `positioned` отсортировать сверху вниз: `Y↓`, при равенстве `X↑`, затем `Id↑`.
-3. Один линейный проход, накопление текущего ряда:
-   элемент остаётся в ряду, если одновременно
-   `prevY - Y <= tolerance` **и** `anchorY - Y <= 2*tolerance`.
-4. Ряд финализируется сортировкой слева направо: `X↑`, при равенстве `Y↓`, затем `Id↑`.
-5. `unpositioned` дописываются в конец, отсортированные по `Id`.
+1. Разделить на `positioned` / `unpositioned`; `unpositioned` — в конец по `Id`.
+2. Вычислить bounding box позиционированных элементов: `minX` слева, `maxY` сверху — это начало
+   координат сетки.
+3. Ячейка элемента: `col = floor((X - minX) / columnWidthMm)`, `row = floor((maxY - Y) / rowHeightMm)`.
+4. Обход — по непустым рядам сверху вниз, внутри ряда — столбцы слева направо.
+5. Внутри ячейки элементы упорядочиваются по расстоянию от левого верхнего угла ячейки, при
+   равенстве — по `Id` (детерминизм).
 
-Почему два условия в п.3:
-
-- первое (`prevY - Y <= tolerance`) — «шаг» между соседями;
-- второе (`anchorY - Y <= 2*tolerance`) — защита от «эффекта цепочки»: на лесенке с шагом 250 мм
-  при допуске 500 мм элементы не уползают вниз бесконечно (см. тест
-  `SortWithinLevel_StaircaseExceedingMaxRowSpan_SplitsRowToPreventChaining`).
-
-Константа `MaxRowSpanFactor = 2.0` — публичная, чтобы её можно было объяснить в тестах/доках,
-но менять её без пересмотра UX не стоит: полосы в предпросмотре рисуются по тем же правилам.
-
-Отрицательный допуск приводится к 0 (`Math.Max(0, ...)`); при допуске 0 в ряд попадают только
-элементы с одинаковым `Y` (в пределах 0).
+Параметры `columnWidthMm` и `rowHeightMm` приходят из настроек (`ColumnWidthMm`, `RowHeightMm`,
+по умолчанию 1000 / 500 мм) и клампятся снизу к 1 мм. Прежняя адаптивная кластеризация с допуском
+(`RowClusterSpatialSorter`) отброшена: регулярная сетка предсказуемее и совпадает с тем, что видит
+проектировщик.
 
 **Кто использует:** `NumberingPlanner` (через `ISpatialSorter`), `ViewportPreviewBuilder`
 (через `PreviewLevelLayoutCalculator`), тесты.
@@ -246,7 +239,7 @@ sequence  := '{' 'N' '}' | '{' 'N' ':' '0'{1,9} '}'
 
 **Файл:** `Services/NumberingPlanner.cs` (238 строк). Самый важный класс для «почему такой номер».
 
-`BuildPlan(allCategoryElements, scopedElements, template, conflictMode, rowToleranceMm = 500, startNumber = 1)`:
+`BuildPlan(allCategoryElements, scopedElements, template, conflictMode, columnWidthMm = 1000, rowHeightMm = 500, startNumber = 1)`:
 
 1. **Индекс занятых номеров вне охвата** (`outsideOccupied : Dictionary<string, List<long>>`,
    `OrdinalIgnoreCase`): по всем элементам категории, которых нет в `scopedIds`, с непустым
@@ -318,8 +311,8 @@ sequence  := '{' 'N' '}' | '{' 'N' ':' '0'{1,9} '}'
 
 Оркестратор построения сцены:
 
-1. `PreviewLevelLayoutCalculator.PrepareLevels(plan.Items, tolerance)` — по уровням считает
-   полосы, элементы в порядке нумерации, столбцы сетки, габариты, размеры маркеров
+1. `PreviewLevelLayoutCalculator.PrepareLevels(plan.Items, columnWidthMm, rowHeightMm)` — по уровням
+   считает ряды/ячейки сетки, элементы в порядке нумерации, столбцы сетки, габариты, размеры маркеров
    и **точный бюджет сегментов** для каждой ступени детализации.
 2. Суммирует бюджеты всех уровней → `PreviewDetailLevelSelector.Select(budget, totals)` выбирает
    максимальную ступень, которая влезает.
@@ -347,7 +340,7 @@ sequence  := '{' 'N' '}' | '{' 'N' ':' '0'{1,9} '}'
 | Тип | Роль |
 | :--- | :--- |
 | `PreviewDetailLevel` (enum 0…5) | ступени: `FullWithLabels`, `FullNoLabels`, `CompactMarkers`, `BandsAndPath`, `BandsOnly`, `TruncatedBands` |
-| `PreviewBandGeometry(CenterY, TopY, BottomY)` | симметричная полоса ряда (`± tolerance/2`) |
+| `PreviewBandGeometry(CenterY, TopY, BottomY)` | границы ряда регулярной сетки (`TopY`/`BottomY` по `rowHeightMm`); `CenterY` сохранён для совместимости |
 | `PreviewOrderedElement(Planned, RowIndex, Position)` | элемент в окончательном порядке + номер ряда |
 | `PreviewLayerBounds` | X полосы, Y рамки сетки, габариты слоя |
 | `PreviewSizing` | адаптивные радиусы маркеров и размеры цифр |
@@ -364,19 +357,17 @@ sequence  := '{' 'N' '}' | '{' 'N' ':' '0'{1,9} '}'
   планировщике: `HasLevel + LevelId + DisplayLevelName`), сохраняя порядок уровней из плана,
   затем `ClusterWithinLevel` и `PrepareLevel`.
 - `PrepareLevel`:
-  - полосы строятся по `ElementSnapshot.Position` (точка сортировки), а маркеры/цифры/столбцы/
+  - ряды сетки строятся по `ElementSnapshot.Position` (точка сортировки), а маркеры/цифры/столбцы/
     стрелки — по `EffectiveVisualCenter`;
-  - `centerY = (rowMinY + rowMaxY)/2`; границы `topY = max(rowMax, centerY + t/2)`,
-    `bottomY = min(rowMin, centerY - t/2)` — то есть полоса всегда включает свои элементы,
-    даже если ряд «растянут» больше допуска; верхняя граница подрезается, чтобы не налезать
-    на предыдущий ряд;
+  - `centerY = (TopY + BottomY)/2`; `TopY`/`BottomY` уже приходят из `SpatialGridSorter` по
+    `rowHeightMm`, поэтому ячейки ровные и совпадают с порядком нумерации;
   - `ElevationMm` = отметка уровня, а если её нет — среднее `Z` визуальных центров;
   - `ComputeSizing`: радиус маркера `clamp(span*0.014, 180, 380)`, внешний радиус `×1.65`,
     цифры `×1.35` высотой и `×0.58` шириной;
   - `ComputeLayerBounds`: отступы по X (`4% span`, 300…2000 мм; для одного элемента 500 мм),
-    по Y (`min(300, max(100, t/2))`), плюс запас под подписи и стартовый ромб;
-  - `BuildGridColumnXs`: сортировка X визуальных центров и кластеризация с допуском
-    `clamp(t*0.4, 150, 400)`, усреднение кластера, прореживание до 40 столбцов равномерной выборкой;
+    по Y (`min(300, max(100, rowHeightMm/2))`), плюс запас под подписи и стартовый ромб;
+  - столбцы сетки: `ColumnXs` из `SpatialGridSorter` (по `columnWidthMm`), прореживание до
+    40 столбцов равномерной выборкой (`CapGridColumns`);
   - `ComputeLevelBudget`: точные счётчики — 4 отрезка на ряд сетки (верх+низ+2 стороны, без осевой линии),
     `2 + columns` на сетку, маршрут (сплошной и пунктирный для переносов),
     2 крыла стрелки на сегмент ≥ 250 мм, `6·n + 4` на ромбы, `2·n` на кресты,
@@ -428,11 +419,11 @@ sequence  := '{' 'N' '}' | '{' 'N' ':' '0'{1,9} '}'
 
 | Файл тестов | Что фиксирует |
 | :--- | :--- |
-| `NumberingTemplateParserTests` | валидные шаблоны, `{level}/{n}` в нижнем регистре, `{{}}`, все виды синтаксических ошибок, пустой ввод |
+| `NumberingTemplateParserTests` | валидные шаблоны, `{level}/{n}` в нижнем регистре, `\{`/`\}`, все виды синтаксических ошибок, пустой ввод |
 | `SpatialPointSelectorTests` | верхняя-левая точка для вертикальных/горизонтальных/кривых, устойчивость к субмиллиметровому шуму |
-| `RowClusterSpatialSorterTests` | порядок рядов и элементов, неразмещённые в конце, детерминизм при равных координатах, «волна», «лесенка», нулевой допуск |
+| `SpatialGridSorterTests` | регулярная сетка `ColumnWidthMm × RowHeightMm`, порядок рядов/столбцов, неразмещённые в конце, детерминизм при равных координатах |
 | `NumberingPlannerTests` | сброс счётчика на уровне, порядок уровней и «Без уровня» в конце, конфликты и обе стратегии, сохранение слота read-only |
-| `ViewportPreviewBuilderTests` | состав сегментов по видам, симметричные полосы, разделение `Position`/`VisualCenter`, 6 ступеней упрощения, 15 000 элементов, гибридный растянутый ряд |
+| `ViewportPreviewBuilderTests` | состав сегментов по видам, ровные ячейки сетки, разделение `Position`/`VisualCenter`, 6 ступеней упрощения, 15 000 элементов |
 | `ElementSearchFilterTests` | регистронезависимый поиск по всем полям |
 | `PerformanceBenchmarkTests` | 15k: поиск < 250 мс, полный план < 1000 мс |
 

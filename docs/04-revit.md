@@ -42,7 +42,7 @@
 | Регистрация | Время жизни |
 | :--- | :--- |
 | `ITemplateParser → NumberingTemplateParser` | Singleton |
-| `ISpatialSorter → RowClusterSpatialSorter` | Singleton |
+| `ISpatialSorter → SpatialGridSorter` | Singleton |
 | `INumberingPlanner → NumberingPlanner` | Singleton |
 | `IViewportPreviewBuilder → ViewportPreviewBuilder` | Singleton |
 | `IAppLogger → new FileAppLogger()` | Singleton (фабрика) |
@@ -59,7 +59,8 @@
 
 `ICategoryRegistry` и `IDocumentEventsSource` регистрируются **фабрикой на тот же экземпляр**,
 потому что конкретные классы нужны хосту напрямую (`GetRequiredService<RevitDocumentEventsBridge>()`),
-а остальные зависят от интерфейса. Иначе получилось бы два разных объекта.
+а остальные зависят от интерфейса. Иначе получилось бы два разных объекта. Отдельно хост сам создаёт `StaDispatcherThread` (не через
+DI) — выделенный STA-поток, на котором живёт окно.
 
 После `BuildServiceProvider()`:
 
@@ -70,18 +71,20 @@
 
 `ShowOrActivateWindow(UIApplication)`:
 
-- если окна нет (или прежнее уничтожено) — создать из контейнера;
-- `new WindowInteropHelper(window) { Owner = uiApp.MainWindowHandle }` — окно всегда поверх Revit
-  и не теряется при переключении приложений;
-- снять `Minimized`, `Show()` + `RefreshOnActivate()` (перечитать модель), `Activate()`.
+- HWND Revit (`uiApp.MainWindowHandle`) читается в главном потоке Revit;
+- создание/показ окна выполняется в выделенном STA-потоке (`StaDispatcherThread`), где живёт `MainWindow`;
+- `new WindowInteropHelper(window) { Owner = ownerHandle }` — окно всегда поверх Revit и не теряется
+  при переключении приложений;
+- снять `Minimized`, `Show()`, `RefreshOnActivate()` (перечитать модель), `Activate()`.
 
 `Dispose()` (вызывается из `Stop()` при выходе Revit):
 
-1. `_window.AllowClose = true; _window.Close()` (иначе `OnClosing` снова спрячет окно);
+1. в UI-потоке: `_window.AllowClose = true; _window.Close()` (иначе `OnClosing` снова спрячет окно);
 2. `_eventsBridge.Detach()`;
 3. `_gridPreviewServer.Clear()`, `Unregister()`, `Dispose()`;
 4. `_eventQueue.Dispose()`;
-5. `_serviceProvider.Dispose()` — тут диспозятся синглтоны, включая `MainViewModel`.
+5. `_uiThread.Dispose()` — остановка `Dispatcher` и `Join` фонового UI-потока;
+6. `_serviceProvider.Dispose()` — тут диспозятся синглтоны, включая `MainViewModel`.
 
 > Порядок важен: сначала окно/события (UI перестаёт дёргать Revit), потом графика,
 > потом очередь, потом контейнер.
@@ -114,10 +117,10 @@ TargetParameterDisplayName, DefaultTemplate, LocationStrategy, ElementFilter = n
 
 | Key | DisplayName | BuiltInCategory | Параметр | Шаблон | Стратегия | Фильтр |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| `Walls` | Стены | `OST_Walls` | `ALL_MODEL_MARK` | `С-{Уровень}-{N:000}` | `CurveMidpoint` | — |
-| `Doors` | Двери | `OST_Doors` | `ALL_MODEL_MARK` | `Д-{Уровень}-{N:000}` | `Point` | — |
-| `Windows` | Окна | `OST_Windows` | `ALL_MODEL_MARK` | `ОК-{Уровень}-{N:000}` | `Point` | — |
-| `Rooms` | Помещения | `OST_Rooms` | `ROOM_NUMBER` | `{Уровень}.{N:00}` | `Point` | `IsPlacedAndEnclosedRoom` |
+| `Walls` | Стены | `OST_Walls` | `ALL_MODEL_MARK` | `С-{Уровень}-{N:3}` | `CurveMidpoint` | — |
+| `Doors` | Двери | `OST_Doors` | `ALL_MODEL_MARK` | `Д-{Уровень}-{N:3}` | `Point` | — |
+| `Windows` | Окна | `OST_Windows` | `ALL_MODEL_MARK` | `ОК-{Уровень}-{N:3}` | `Point` | — |
+| `Rooms` | Помещения | `OST_Rooms` | `ROOM_NUMBER` | `{Уровень}.{N:2}` | `Point` | `IsPlacedAndEnclosedRoom` |
 
 `IsPlacedAndEnclosedRoom`: `room.Location != null && room.LevelId != InvalidElementId && room.Area > 1e-6`.
 Отсекает неразмещённые/незамкнутые/избыточные Room-заглушки.
