@@ -20,7 +20,7 @@ internal sealed class RevitCategoryRegistry : ICategoryRegistry
             BuiltInCategory: BuiltInCategory.OST_Walls,
             TargetParameter: BuiltInParameter.ALL_MODEL_MARK,
             TargetParameterDisplayName: "Mark",
-            DefaultTemplate: "С-{Уровень}-{N:000}",
+            DefaultTemplate: "С-{Уровень}-{N:3}",
             LocationStrategy: LocationExtractionStrategy.CurveMidpoint),
         new(
             Key: "Doors",
@@ -28,7 +28,7 @@ internal sealed class RevitCategoryRegistry : ICategoryRegistry
             BuiltInCategory: BuiltInCategory.OST_Doors,
             TargetParameter: BuiltInParameter.ALL_MODEL_MARK,
             TargetParameterDisplayName: "Mark",
-            DefaultTemplate: "Д-{Уровень}-{N:000}",
+            DefaultTemplate: "Д-{Уровень}-{N:3}",
             LocationStrategy: LocationExtractionStrategy.Point),
         new(
             Key: "Windows",
@@ -36,7 +36,7 @@ internal sealed class RevitCategoryRegistry : ICategoryRegistry
             BuiltInCategory: BuiltInCategory.OST_Windows,
             TargetParameter: BuiltInParameter.ALL_MODEL_MARK,
             TargetParameterDisplayName: "Mark",
-            DefaultTemplate: "ОК-{Уровень}-{N:000}",
+            DefaultTemplate: "ОК-{Уровень}-{N:3}",
             LocationStrategy: LocationExtractionStrategy.Point),
         new(
             Key: "Rooms",
@@ -44,7 +44,7 @@ internal sealed class RevitCategoryRegistry : ICategoryRegistry
             BuiltInCategory: BuiltInCategory.OST_Rooms,
             TargetParameter: BuiltInParameter.ROOM_NUMBER,
             TargetParameterDisplayName: "Номер",
-            DefaultTemplate: "{Уровень}.{N:00}",
+            DefaultTemplate: "{Уровень}.{N:2}",
             LocationStrategy: LocationExtractionStrategy.Point,
             ElementFilter: IsPlacedAndEnclosedRoom)
     };

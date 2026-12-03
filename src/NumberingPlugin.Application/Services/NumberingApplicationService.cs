@@ -7,89 +7,28 @@ using NumberingPlugin.Domain.Services;
 namespace NumberingPlugin.Application.Services;
 
 /// <summary>
-/// Координирует сценарии работы приложения: загрузку элементов,
-/// расчет предпросмотра нумерации, сохранение настроек и запись в Revit.
+/// Координирует основной цикл нумерации элементов: чтение документа и категории через шлюз,
+/// расчет плана нумерации с фильтрацией и запись изменений обратно в Revit.
 /// </summary>
 public sealed class NumberingApplicationService
 {
-    private readonly ICategoryRegistry _categoryRegistry;
     private readonly IRevitDocumentGateway _documentGateway;
-    private readonly ISettingsRepository _settingsRepository;
     private readonly ITemplateParser _templateParser;
     private readonly INumberingPlanner _numberingPlanner;
-    private readonly IViewportPreviewBuilder _viewportPreviewBuilder;
-    private readonly IViewportPreviewService _viewportPreviewService;
     private readonly IAppLogger _logger;
 
-    /// <summary>Создает сервис со всеми портовыми зависимостями (инжектируются composition root'ом).</summary>
+    /// <summary>Создает сервис нумерации с зависимостями чтения/записи документа, парсера, планировщика и логгера.</summary>
     public NumberingApplicationService(
-        ICategoryRegistry categoryRegistry,
         IRevitDocumentGateway documentGateway,
-        ISettingsRepository settingsRepository,
         ITemplateParser templateParser,
         INumberingPlanner numberingPlanner,
-        IViewportPreviewBuilder viewportPreviewBuilder,
-        IViewportPreviewService viewportPreviewService,
         IAppLogger logger)
     {
-        _categoryRegistry = categoryRegistry;
         _documentGateway = documentGateway;
-        _settingsRepository = settingsRepository;
         _templateParser = templateParser;
         _numberingPlanner = numberingPlanner;
-        _viewportPreviewBuilder = viewportPreviewBuilder;
-        _viewportPreviewService = viewportPreviewService;
         _logger = logger;
     }
-
-    /// <summary>Все поддерживаемые категории нумерации в порядке отображения (для заполнения селектора в UI).</summary>
-    public IReadOnlyList<CategoryDescriptor> GetCategories() => _categoryRegistry.GetAll();
-
-    /// <summary>
-    /// Категория по ключу (без учета регистра). При пустом или неизвестном ключе возвращает
-    /// первую категорию из реестра — UI всегда получает валидный выбор.
-    /// </summary>
-    public CategoryDescriptor GetCategoryOrDefault(string? categoryKey)
-    {
-        var all = _categoryRegistry.GetAll();
-        if (!string.IsNullOrWhiteSpace(categoryKey))
-        {
-            for (int i = 0; i < all.Count; i++)
-            {
-                if (all[i].Key.Equals(categoryKey, StringComparison.OrdinalIgnoreCase))
-                {
-                    return all[i];
-                }
-            }
-        }
-
-        return all[0];
-    }
-
-    /// <summary>Загружает настройки из персистентного хранилища (JSON в профиле пользователя).</summary>
-    public PluginSettings LoadSettings() => _settingsRepository.Load();
-
-    /// <summary>Сохраняет настройки в персистентное хранилище.</summary>
-    public void SaveSettings(PluginSettings settings) => _settingsRepository.Save(settings);
-
-    /// <summary>
-    /// Действующий шаблон нумерации для категории: сохраненный пользовательский шаблон,
-    /// а при его отсутствии — <see cref="CategoryDescriptor.DefaultTemplate"/> категории.
-    /// </summary>
-    public string GetTemplateForCategory(PluginSettings settings, CategoryDescriptor category)
-    {
-        if (settings.Categories.TryGetValue(category.Key, out var catSettings)
-            && !string.IsNullOrWhiteSpace(catSettings.Template))
-        {
-            return catSettings.Template;
-        }
-
-        return category.DefaultTemplate;
-    }
-
-    /// <summary>Проверяет строку шаблона без расчета плана — для быстрого показа ошибок в UI.</summary>
-    public TemplateValidationResult ValidateTemplate(string? pattern) =>
-        _templateParser.Parse(pattern);
 
     /// <summary>Проксирует запрос состояния активного документа (наличие и пригодность для нумерации) в шлюз.</summary>
     public Task<DocumentStatus> GetDocumentStatusAsync(CancellationToken ct = default) =>
@@ -116,14 +55,6 @@ public sealed class NumberingApplicationService
     /// При невалидном шаблоне строит запасной план с пустыми значениями и статусом Unchanged —
     /// таблица продолжает показывать элементы, а ошибки шаблона UI отображает отдельно.
     /// </summary>
-    /// <param name="allElements">Снапшоты всех элементов категории (полные данные для нумерации).</param>
-    /// <param name="selectedElementIds">Id элементов, выделенных в модели; непустой набор включает режим «только выделение».</param>
-    /// <param name="showAllOverride">true — принудительно нумеровать все элементы, игнорируя выделение.</param>
-    /// <param name="searchText">Строка поиска; null или пустая — без фильтрации.</param>
-    /// <param name="templateText">Сырой шаблон нумерации, например «{Level}-{N:000}».</param>
-    /// <param name="conflictMode">Режим разрешения конфликтов с уже занятыми номерами.</param>
-    /// <param name="rowToleranceMm">Допуск кластеризации элементов в полосу ряда, мм.</param>
-    /// <param name="startNumber">Стартовое значение счетчика на каждом уровне.</param>
     public PlanComputationResult ComputePlan(
         IReadOnlyList<ElementSnapshot> allElements,
         IReadOnlyCollection<long> selectedElementIds,
@@ -131,7 +62,8 @@ public sealed class NumberingApplicationService
         string? searchText,
         string? templateText,
         ConflictResolutionMode conflictMode,
-        double rowToleranceMm,
+        double columnWidthMm,
+        double rowHeightMm,
         int startNumber)
     {
         var sw = Stopwatch.StartNew();
@@ -167,7 +99,8 @@ public sealed class NumberingApplicationService
                 visibleElements,
                 validation.Template,
                 conflictMode,
-                rowToleranceMm,
+                columnWidthMm,
+                rowHeightMm,
                 startNumber);
         }
         else
@@ -205,15 +138,12 @@ public sealed class NumberingApplicationService
     /// (<see cref="PlannedElementNumber.ShouldWrite"/>), отправляет их одним запросом через шлюз
     /// и фиксирует [PERF]-замер транзакции.
     /// </summary>
-    /// <param name="expectedDocument">Документ, для которого рассчитан план; если пользователь успел переключить документ, адаптер прервет запись.</param>
-    /// <param name="categoryKey">Ключ категории — по нему адаптер определяет целевой параметр записи.</param>
-    /// <param name="plan">Рассчитанный план нумерации.</param>
-    /// <param name="ct">Токен отмены операции.</param>
-    public async Task<ApplyWithReloadResult> ApplyPlanAsync(
+    public Task<ApplyWithReloadResult> ApplyPlanAsync(
         DocumentIdentity expectedDocument,
         string categoryKey,
         NumberingPlan plan,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        IProgress<NumberingProgress>? progress = null)
     {
         var writeItems = new List<ElementWriteItem>(plan.ToWriteCount);
         for (int i = 0; i < plan.Items.Count; i++)
@@ -225,46 +155,25 @@ public sealed class NumberingApplicationService
             }
         }
 
+        progress?.Report(new NumberingProgress(NumberingStage.Writing, 0, writeItems.Count));
+
         var request = new NumberingApplyRequest(expectedDocument, categoryKey, writeItems);
-        var result = await _documentGateway.ApplyNumberingAsync(request, ct).ConfigureAwait(false);
+        return ApplyPlanCoreAsync(request, categoryKey, writeItems.Count, ct, progress);
+    }
+
+    private async Task<ApplyWithReloadResult> ApplyPlanCoreAsync(
+        NumberingApplyRequest request,
+        string categoryKey,
+        int requestedCount,
+        CancellationToken ct,
+        IProgress<NumberingProgress>? progress)
+    {
+        var result = await _documentGateway.ApplyNumberingAsync(request, ct, progress).ConfigureAwait(false);
+        progress?.Report(new NumberingProgress(NumberingStage.Completed, requestedCount, requestedCount));
         _logger.Performance(
             "ApplyNumbering",
             result.ApplyResult.ElapsedMs,
-            $"Category={categoryKey}, Requested={writeItems.Count}, Updated={result.ApplyResult.UpdatedCount}, Skipped={result.ApplyResult.Skipped.Count}, Warnings={result.ApplyResult.SuppressedWarnings.Count}");
+            $"Category={categoryKey}, Requested={requestedCount}, Updated={result.ApplyResult.UpdatedCount}, Skipped={result.ApplyResult.Skipped.Count}, Warnings={result.ApplyResult.SuppressedWarnings.Count}");
         return result;
     }
-
-    /// <summary>
-    /// Строит 2D-сцену предпросмотра полос рядов, маршрута нумерации и маркеров для текущего плана
-    /// и фиксирует [PERF]-замер построения. Вычисления не зависят от Revit API и безопасны в фоновом потоке.
-    /// </summary>
-    /// <param name="plan">Рассчитанный план нумерации.</param>
-    /// <param name="rowToleranceMm">Высота полосы ряда в миллиметрах.</param>
-    /// <returns>Готовая сцена предпросмотра с учетом бюджета сегментов.</returns>
-    public ViewportPreviewScene BuildViewportPreview(NumberingPlan plan, double rowToleranceMm)
-    {
-        var sw = Stopwatch.StartNew();
-        var scene = _viewportPreviewBuilder.Build(plan, rowToleranceMm);
-        sw.Stop();
-        _logger.Performance(
-            "BuildViewportPreview",
-            sw.ElapsedMilliseconds,
-            $"Layers={scene.Layers.Count}, Segments={scene.TotalSegments}, Simplified={scene.IsSimplified}");
-        return scene;
-    }
-
-    /// <summary>Передает сцену предпросмотра в порт вьюпорта и запрашивает перерисовку видов.</summary>
-    /// <param name="document">Документ, для которого построена сцена.</param>
-    /// <param name="scene">Сцена предпросмотра.</param>
-    /// <param name="ct">Токен отмены операции.</param>
-    public Task UpdateViewportPreviewAsync(
-        DocumentIdentity document,
-        ViewportPreviewScene scene,
-        CancellationToken ct = default) =>
-        _viewportPreviewService.UpdatePreviewAsync(document, scene, ct);
-
-    /// <summary>Сбрасывает предпросмотр во вьюпорте (при отключении сетки, скрытии окна или закрытии документа).</summary>
-    /// <param name="ct">Токен отмены операции.</param>
-    public Task ClearViewportPreviewAsync(CancellationToken ct = default) =>
-        _viewportPreviewService.ClearPreviewAsync(ct);
 }

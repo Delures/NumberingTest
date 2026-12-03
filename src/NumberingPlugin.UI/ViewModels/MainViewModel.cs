@@ -1,44 +1,38 @@
-using System.Globalization;
+using System.ComponentModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using NumberingPlugin.Application;
 using NumberingPlugin.Application.Abstractions;
 using NumberingPlugin.Application.Models;
 using NumberingPlugin.Application.Services;
 using NumberingPlugin.Domain.Models;
 using NumberingPlugin.UI.Controls;
+using NumberingPlugin.UI.Infrastructure;
 using NumberingPlugin.UI.Models;
 
 namespace NumberingPlugin.UI.ViewModels;
 
 /// <summary>
-/// ViewModel главного окна: координирует состояние UI, пересчет плана нумерации с дебаунсом
-/// и реакции на события Revit (документ, выделение). Тяжелые вычисления уходят в Task.Run,
-/// а все изменения свойств — через UI-поток (PostToUi), т.к. события Revit приходят из его потока.
+/// Координирующий ViewModel главного окна: связывает sub-ViewModel документа, настроек,
+/// предпросмотра вьюпорта и сводки с таблицей элементов, асинхронным дебаунс-пересчетом
+/// и событиями Revit.
 /// </summary>
 public sealed partial class MainViewModel : ObservableObject, IDisposable
 {
     private readonly NumberingApplicationService _appService;
     private readonly IDocumentEventsSource _eventsSource;
-    private readonly SynchronizationContext? _uiContext;
-    private readonly int _uiThreadId;
+    private readonly UiThreadDispatcher _dispatcher = new();
+    private readonly DebouncedAsyncRunner _recomputeRunner = new();
+    private readonly DebouncedAsyncRunner _loadRunner = new();
+    private readonly SelectionScopeTracker _scopeTracker = new();
     private readonly int _debounceMs;
+    private readonly int _modelDebounceMs = 350;
 
-    private PluginSettings _settings;
-    private DocumentIdentity? _currentDocument;
-    private IReadOnlyList<ElementSnapshot> _allElements = Array.Empty<ElementSnapshot>();
-    private HashSet<long> _allElementIds = new();
-    /// <summary>Сырое выделение Revit — Id всех выделенных элементов, независимо от категории.</summary>
-    private HashSet<long> _rawModelSelectionIds = new();
-    /// <summary>Пересечение сырого выделения с текущей категорией — только оно влияет на охват плана.</summary>
-    private List<long> _selectedInCategoryIds = new();
     private NumberingPlan _currentPlan = new(Array.Empty<PlannedElementNumber>(), 0, 0, 0, 0);
-    private ApplyResult? _lastApplyResult;
-    private CancellationTokenSource? _recomputeCts;
-    private CancellationTokenSource? _loadCts;
-    /// <summary>Глушит partial-хуки при программной установке свойств (восстановление настроек, сброс флагов), чтобы не запускать лишние пересчеты и сохранения.</summary>
-    private bool _suppressSideEffects;
     private bool _isInitialized;
-    private bool _isWindowVisible = true;
+    private bool _isPlanCurrent;
+    private int _recomputeVersion;
+    private CancellationTokenSource? _writeCts;
 
     /// <summary>Запись в Revit завершена с пропусками — окно (MainWindow) автоматически показывает сводку.</summary>
     public event EventHandler<ApplyResult>? ApplyCompleted;
@@ -49,50 +43,20 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     /// <summary>Сообщение об ошибке для показа пользователю (MessageBox в MainWindow).</summary>
     public event EventHandler<string>? ErrorNotification;
 
-    /// <summary>Список категорий нумерации из реестра (для выпадающего списка).</summary>
-    public IReadOnlyList<CategoryDescriptor> Categories { get; }
+    /// <summary>Состояние активного документа Revit.</summary>
+    public DocumentStatusViewModel Document { get; } = new();
 
-    /// <summary>Варианты режима разрешения конфликтов (для выпадающего списка).</summary>
-    public IReadOnlyList<ConflictModeOption> ConflictModes { get; }
+    /// <summary>Настройки нумерации, валидация шаблона и поиск.</summary>
+    public NumberingSettingsViewModel Settings { get; }
+
+    /// <summary>Состояние предпросмотра сетки во вьюпорте Revit.</summary>
+    public ViewportPreviewViewModel ViewportPreview { get; }
+
+    /// <summary>Состояние кнопки «Сводка» и результата последнего применения.</summary>
+    public ApplySummaryStateViewModel ApplySummary { get; }
 
     /// <summary>Строки таблицы элементов; заменяются пакетно при каждом пересчете плана.</summary>
     public RangeObservableCollection<ElementRowViewModel> Rows { get; } = new();
-
-    /// <summary>Текущая категория; при смене сохраняет шаблон прежней, подставляет новый и перезагружает элементы.</summary>
-    [ObservableProperty]
-    private CategoryDescriptor _selectedCategory;
-
-    /// <summary>Текст шаблона нумерации (например «{Level}-{N}»); при каждом изменении валидируется и запускает дебаунс-пересчет.</summary>
-    [ObservableProperty]
-    private string _templateText = string.Empty;
-
-    /// <summary>Ошибки валидации шаблона одной строкой; пусто, если шаблон корректен.</summary>
-    [ObservableProperty]
-    private string _templateErrorText = string.Empty;
-
-    /// <summary>true — шаблон невалиден; блокирует команду «Применить».</summary>
-    [ObservableProperty]
-    private bool _hasTemplateErrors;
-
-    /// <summary>Текст поиска по именам элементов; влияет на видимое множество и охват плана.</summary>
-    [ObservableProperty]
-    private string _searchText = string.Empty;
-
-    /// <summary>Допуск полосы ряда, мм (текст); некорректный ввод откатывается к значению из настроек.</summary>
-    [ObservableProperty]
-    private string _rowToleranceText = "500";
-
-    /// <summary>Стартовый номер последовательности (текст, &gt;= 1).</summary>
-    [ObservableProperty]
-    private string _startNumberText = "1";
-
-    /// <summary>Выбранный режим разрешения конфликтов нумерации.</summary>
-    [ObservableProperty]
-    private ConflictModeOption _selectedConflictMode;
-
-    /// <summary>«Игнорировать выделение»: при непустом выделении в модели охватом становится вся видимая таблица.</summary>
-    [ObservableProperty]
-    private bool _showAllOverride;
 
     /// <summary>true — в выделении Revit есть элементы текущей категории (управляет видимостью кнопки сброса охвата).</summary>
     [ObservableProperty]
@@ -105,22 +69,6 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     /// <summary>Текстовое описание текущего охвата для шапки таблицы.</summary>
     [ObservableProperty]
     private string _scopeDescription = "Охват: все элементы в таблице";
-
-    /// <summary>Заголовок активного документа или «Нет активного документа».</summary>
-    [ObservableProperty]
-    private string _documentTitle = "Нет активного документа";
-
-    /// <summary>Причина неподдержки документа (.rfa, режим только для чтения).</summary>
-    [ObservableProperty]
-    private string _documentWarning = string.Empty;
-
-    /// <summary>true — показывать предупреждение о документе.</summary>
-    [ObservableProperty]
-    private bool _hasDocumentWarning;
-
-    /// <summary>true — документ открыт и поддерживается; условие доступности команды «Применить».</summary>
-    [ObservableProperty]
-    private bool _hasValidDocument;
 
     /// <summary>Всего элементов категории в модели.</summary>
     [ObservableProperty]
@@ -154,81 +102,48 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     [ObservableProperty]
     private bool _isBusy;
 
-    /// <summary>true — есть результат последнего применения (включает кнопку «Сводка»).</summary>
+    /// <summary>Идет пересчет плана (таблица показывает последний удачный план).</summary>
     [ObservableProperty]
-    private bool _hasLastApplySummary;
+    private bool _isRecomputing;
 
-    /// <summary>true — в последнем применении были пропуски или подавленные предупреждения.</summary>
+    /// <summary>true — видна панель прогресса записи.</summary>
     [ObservableProperty]
-    private bool _hasLastApplyWarningsOrSkips;
+    private bool _isProgressVisible;
 
-    /// <summary>Надпись кнопки «Сводка»; при пропусках/предупреждениях дополняется их количеством.</summary>
+    /// <summary>Обработано элементов на текущем этапе записи.</summary>
     [ObservableProperty]
-    private string _summaryButtonText = "Сводка";
+    private int _progressValue;
 
-    /// <summary>true — включен предпросмотр полос рядов и порядка нумерации во вьюпорте Revit (кнопка «Сетка на виде»).</summary>
+    /// <summary>Всего элементов на текущем этапе записи.</summary>
     [ObservableProperty]
-    private bool _isViewportPreviewEnabled;
+    private int _progressMax = 1;
 
-    /// <summary>Текстовая подсказка в подвале о состоянии сетки (число уровней/сегментов или причина упрощения).</summary>
-    [ObservableProperty]
-    private string _viewportPreviewHint = string.Empty;
-
-    /// <summary>true — в подвале нужно отображать строку состояния предпросмотра сетки.</summary>
-    [ObservableProperty]
-    private bool _hasViewportPreviewInfo;
-
-    /// <summary>true — сцена предпросмотра была автоматически упрощена из-за превышения бюджета сегментов.</summary>
-    [ObservableProperty]
-    private bool _isViewportPreviewSimplified;
-
-    /// <summary>
-    /// Создает ViewModel: захватывает SynchronizationContext UI-потока (события Revit приходят
-    /// из своего потока и пересылаются через PostToUi), загружает списки категорий и режимов
-    /// конфликтов, восстанавливает настройки (категория, шаблоны, допуск, стартовый номер, режим)
-    /// под _suppressSideEffects, валидирует шаблон и подписывается на события документов.
-    /// </summary>
-    /// <param name="appService">Оркестратор приложения (загрузка, план, запись, настройки).</param>
-    /// <param name="eventsSource">Источник событий Revit (документы, выделение).</param>
-    /// <param name="debounceMs">Задержка дебаунса пересчета плана после ввода, мс.</param>
+    /// <summary>Инициализирует координирующий ViewModel и подписывается на события Revit и дочерних ViewModel.</summary>
     public MainViewModel(
         NumberingApplicationService appService,
+        NumberingSettingsService settingsService,
+        ViewportPreviewApplicationService previewService,
         IDocumentEventsSource eventsSource,
         int debounceMs = 120)
     {
         _appService = appService;
         _eventsSource = eventsSource;
         _debounceMs = Math.Max(0, debounceMs);
-        _uiContext = SynchronizationContext.Current;
-        _uiThreadId = Thread.CurrentThread.ManagedThreadId;
 
-        Categories = _appService.GetCategories();
-        ConflictModes = new[]
-        {
-            new ConflictModeOption(
-                ConflictResolutionMode.SkipConflictingElements,
-                "Пропускать конфликтующие элементы",
-                "Элементы с занятым номером не перезаписываются"),
-            new ConflictModeOption(
-                ConflictResolutionMode.AllowDuplicates,
-                "Разрешить дублирование",
-                "Перезаписывает номера даже при совпадении с элементами вне охвата")
-        };
+        Settings = new NumberingSettingsViewModel(settingsService);
+        ViewportPreview = new ViewportPreviewViewModel(previewService);
+        ApplySummary = new ApplySummaryStateViewModel(() => IsBusy);
 
-        _settings = _appService.LoadSettings();
-
-        _suppressSideEffects = true;
-        _selectedCategory = _appService.GetCategoryOrDefault(_settings.LastCategoryKey);
-        _templateText = _appService.GetTemplateForCategory(_settings, _selectedCategory);
-        _rowToleranceText = _settings.RowToleranceMm.ToString("0", CultureInfo.InvariantCulture);
-        _startNumberText = _settings.StartNumber.ToString(CultureInfo.InvariantCulture);
-        _selectedConflictMode = FindConflictOption(_settings.ConflictResolutionMode);
-        _suppressSideEffects = false;
-
-        ValidateTemplateImmediate(_templateText);
+        Settings.CategoryChanged += OnSettingsCategoryChanged;
+        Settings.RecomputeRequested += OnSettingsRecomputeRequested;
+        Settings.TemplateValidationChanged += OnSettingsTemplateValidationChanged;
+        ViewportPreview.PreviewEnabledRequested += OnPreviewEnabledRequested;
+        ApplySummary.SummaryRequested += OnSummaryRequestedForward;
+        Document.PropertyChanged += OnDocumentPropertyChanged;
 
         _eventsSource.ActiveDocumentChanged += OnActiveDocumentChanged;
         _eventsSource.DocumentClosing += OnDocumentClosing;
+        _eventsSource.DocumentChanged += OnDocumentChanged;
         _eventsSource.SelectionChanged += OnSelectionChanged;
     }
 
@@ -240,236 +155,98 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     }
 
     /// <summary>Переносит текущие значения UI в настройки и сохраняет их; вызывается при закрытии окна.</summary>
-    public void PersistSettings()
-    {
-        UpdateSettingsFromUi();
-        _appService.SaveSettings(_settings);
-    }
-
-    /// <summary>
-    /// Смена категории: запоминает шаблон прежней категории в настройках, обновляет LastCategoryKey,
-    /// подставляет шаблон новой и сбрасывает «игнорировать выделение»; сохраняет настройки
-    /// и перезагружает элементы (если ViewModel уже инициализирована).
-    /// </summary>
-    partial void OnSelectedCategoryChanged(CategoryDescriptor? oldValue, CategoryDescriptor newValue)
-    {
-        if (_suppressSideEffects)
-        {
-            return;
-        }
-
-        if (oldValue is not null)
-        {
-            _settings.Categories[oldValue.Key] = new CategorySettings { Template = TemplateText };
-        }
-
-        _settings.LastCategoryKey = newValue.Key;
-
-        _suppressSideEffects = true;
-        TemplateText = _appService.GetTemplateForCategory(_settings, newValue);
-        ShowAllOverride = false;
-        _suppressSideEffects = false;
-
-        ValidateTemplateImmediate(TemplateText);
-        _appService.SaveSettings(_settings);
-
-        if (_isInitialized)
-        {
-            _ = ReloadActiveCategoryAsync();
-        }
-    }
-
-    /// <summary>Валидирует шаблон всегда (даже при подавлении), затем сохраняет его и ставит пересчет в дебаунс.</summary>
-    partial void OnTemplateTextChanged(string value)
-    {
-        ValidateTemplateImmediate(value);
-        if (_suppressSideEffects)
-        {
-            return;
-        }
-
-        _settings.Categories[SelectedCategory.Key] = new CategorySettings { Template = value };
-        _appService.SaveSettings(_settings);
-        ScheduleRecompute();
-    }
-
-    /// <summary>Поиск изменился — дебаунс-пересчет видимого множества и плана.</summary>
-    partial void OnSearchTextChanged(string value)
-    {
-        if (_suppressSideEffects)
-        {
-            return;
-        }
-
-        ScheduleRecompute();
-    }
-
-    /// <summary>Допуск рядов изменился — копирует значение в настройки (некорректный ввод откатывается), сохраняет и ставит дебаунс-пересчет.</summary>
-    partial void OnRowToleranceTextChanged(string value)
-    {
-        if (_suppressSideEffects)
-        {
-            return;
-        }
-
-        UpdateSettingsFromUi();
-        _appService.SaveSettings(_settings);
-        ScheduleRecompute();
-    }
-
-    /// <summary>Стартовый номер изменился — как допуск рядов: настройки + сохранение + дебаунс-пересчет.</summary>
-    partial void OnStartNumberTextChanged(string value)
-    {
-        if (_suppressSideEffects)
-        {
-            return;
-        }
-
-        UpdateSettingsFromUi();
-        _appService.SaveSettings(_settings);
-        ScheduleRecompute();
-    }
-
-    /// <summary>Режим конфликтов изменился — сохраняет и пересчитывает план сразу (без дебаунса).</summary>
-    partial void OnSelectedConflictModeChanged(ConflictModeOption value)
-    {
-        if (_suppressSideEffects)
-        {
-            return;
-        }
-
-        _settings.ConflictResolutionMode = value.Mode;
-        _appService.SaveSettings(_settings);
-        ScheduleRecompute(immediate: true);
-    }
-
-    /// <summary>Флаг «игнорировать выделение» изменился — немедленный пересчет плана.</summary>
-    partial void OnShowAllOverrideChanged(bool value)
-    {
-        if (_suppressSideEffects)
-        {
-            return;
-        }
-
-        ScheduleRecompute(immediate: true);
-    }
-
-    /// <summary>Изменение любого из этих флагов влияет на CanExecute команд — обновляем их.</summary>
-    partial void OnIsBusyChanged(bool value) => NotifyCommands();
-    partial void OnHasValidDocumentChanged(bool value) => NotifyCommands();
-    partial void OnHasTemplateErrorsChanged(bool value) => NotifyCommands();
-
-    /// <summary>При переключении «Сетка на виде» немедленно пересчитывает сцену или очищает графику во вьюпорте.</summary>
-    partial void OnIsViewportPreviewEnabledChanged(bool value)
-    {
-        if (_suppressSideEffects)
-        {
-            return;
-        }
-
-        if (value)
-        {
-            ScheduleRecompute(immediate: true);
-        }
-        else
-        {
-            ResetViewportPreviewInfo();
-            _ = ClearViewportPreviewSafeAsync();
-        }
-    }
+    public void PersistSettings() => Settings.Persist();
 
     /// <summary>Уведомляет ViewModel о скрытии немодального окна и очищает временный предпросмотр во вьюпорте.</summary>
-    public void OnWindowHidden()
-    {
-        _isWindowVisible = false;
-        _ = ClearViewportPreviewSafeAsync();
-    }
+    public void OnWindowHidden() => ViewportPreview.OnWindowHidden();
 
     /// <summary>Восстанавливает признак видимости окна при повторной активации (после <see cref="OnWindowHidden"/>).</summary>
-    public void OnWindowShown()
+    public void OnWindowShown() => ViewportPreview.OnWindowShown();
+
+    /// <summary>Загружает элементы активной категории из Revit и пересчитывает план.</summary>
+    public async Task ReloadActiveCategoryAsync()
     {
-        _isWindowVisible = true;
+        IsBusy = true;
+        StatusMessage = $"Загрузка категории «{Settings.SelectedCategory.DisplayName}»...";
+
+        await _loadRunner.RunAsync(
+            LoadCategoryAndRecomputeAsync,
+            delayMs: 0,
+            onFinishedIfLatest: () => IsBusy = false);
     }
 
-    /// <summary>Команда «Обновить»: перечитывает активную категорию из Revit.</summary>
-    [RelayCommand]
-    private async Task RefreshAsync()
+    /// <summary>Читает категорию из Revit и пересчитывает план — общий код для ручной загрузки и автопересчёта по DocumentChanged.</summary>
+    private async Task LoadCategoryAndRecomputeAsync(CancellationToken ct)
     {
-        await ReloadActiveCategoryAsync();
-    }
-
-    /// <summary>Команда очистки поля поиска.</summary>
-    [RelayCommand]
-    private void ClearSearch()
-    {
-        SearchText = string.Empty;
-    }
-
-    /// <summary>Допищает токен шаблона (кнопки-подсказки над полем) в конец текста шаблона.</summary>
-    /// <param name="token">Текст токена, например «{N}».</param>
-    [RelayCommand]
-    private void InsertToken(string? token)
-    {
-        if (string.IsNullOrEmpty(token))
+        try
         {
-            return;
+            var loadResult = await _appService.LoadCategoryAsync(Settings.SelectedCategory.Key, ct);
+            if (ct.IsCancellationRequested)
+            {
+                return;
+            }
+
+            ApplyLoadedCategory(loadResult);
+            await RecomputePlanNowAsync(ct);
+
+            if (Document.HasValidDocument)
+            {
+                StatusMessage = $"Загружено {loadResult.AllElements.Count} элементов за {loadResult.LoadElapsedMs} мс.";
+            }
         }
-
-        TemplateText = (TemplateText ?? string.Empty) + token;
-    }
-
-    /// <summary>Переключает режим «игнорировать выделение в модели».</summary>
-    [RelayCommand]
-    private void ToggleShowAll()
-    {
-        ShowAllOverride = !ShowAllOverride;
-    }
-
-    /// <summary>«Сводка» доступна, когда не заняты и есть результат последнего применения.</summary>
-    private bool CanOpenSummary() => !IsBusy && _lastApplyResult is not null;
-
-    /// <summary>Команда «Сводка»: поднимает SummaryRequested с последним результатом применения.</summary>
-    [RelayCommand(CanExecute = nameof(CanOpenSummary))]
-    private void OpenSummary()
-    {
-        if (_lastApplyResult is not null)
+        catch (OperationCanceledException)
         {
-            SummaryRequested?.Invoke(this, _lastApplyResult);
+            // Отменено более новым запросом.
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = "Ошибка загрузки элементов из Revit.";
+            ErrorNotification?.Invoke(this, $"Не удалось загрузить элементы: {ex.Message}");
         }
     }
 
-    /// <summary>«Применить» доступно: не заняты, документ валиден, шаблон без ошибок, есть что записывать.</summary>
+    partial void OnIsBusyChanged(bool value) => NotifyCommands();
+
+    partial void OnIsRecomputingChanged(bool value) => NotifyCommands();
+
+    [RelayCommand]
+    private Task RefreshAsync() => ReloadActiveCategoryAsync();
+
     private bool CanApply() =>
         !IsBusy
-        && HasValidDocument
-        && !HasTemplateErrors
-        && _currentDocument is not null
+        && !IsRecomputing
+        && _isPlanCurrent
+        && Document.HasValidDocument
+        && !Settings.HasTemplateErrors
+        && Document.CurrentDocument is not null
         && _currentPlan.ToWriteCount > 0;
 
-    /// <summary>
-    /// Команда «Применить»: записывает текущий план в Revit через сервис приложения.
-    /// При неудаче показывает причину и перезагружает категорию (состояние могло разойтись).
-    /// При успехе подменяет данные перечитанными из модели, пересчитывает план, обновляет
-    /// надпись «Сводка» и статус; при наличии пропусков поднимает ApplyCompleted (окно сводки
-    /// открывается автоматически). Ожидаемый документ передается в запрос — если пользователь
-    /// успел переключиться, запись отклоняется стражем в Writer.
-    /// </summary>
+    /// <summary>Записывает текущий план в Revit и обновляет таблицу и сводку по факту записи.</summary>
     [RelayCommand(CanExecute = nameof(CanApply))]
     private async Task ApplyAsync()
     {
-        if (_currentDocument is null || HasTemplateErrors || _currentPlan.ToWriteCount == 0)
+        if (Document.CurrentDocument is null || Settings.HasTemplateErrors || !_isPlanCurrent || _currentPlan.ToWriteCount == 0)
         {
             return;
         }
 
         IsBusy = true;
+        IsProgressVisible = true;
+        ProgressValue = 0;
+        ProgressMax = Math.Max(1, _currentPlan.ToWriteCount);
         StatusMessage = "Запись номеров в модель Revit...";
+
+        _writeCts = new CancellationTokenSource();
+        var progress = new Progress<NumberingProgress>(OnProgress);
 
         try
         {
-            var expectedDoc = _currentDocument;
-            var categoryKey = SelectedCategory.Key;
-            var result = await _appService.ApplyPlanAsync(expectedDoc, categoryKey, _currentPlan);
+            var result = await _appService.ApplyPlanAsync(
+                Document.CurrentDocument,
+                Settings.SelectedCategory.Key,
+                _currentPlan,
+                _writeCts.Token,
+                progress);
 
             if (!result.ApplyResult.Succeeded)
             {
@@ -485,30 +262,15 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                 await RecomputePlanNowAsync(CancellationToken.None);
             }
 
-            ApplyResult applyRes = result.ApplyResult;
-            _lastApplyResult = applyRes;
-            HasLastApplySummary = true;
-            HasLastApplyWarningsOrSkips = applyRes.Skipped.Count > 0 || applyRes.SuppressedWarnings.Count > 0;
-
-            if (applyRes.Skipped.Count > 0)
+            StatusMessage = ApplySummary.RecordResult(result.ApplyResult, out bool shouldAutoOpenSummary);
+            if (shouldAutoOpenSummary)
             {
-                SummaryButtonText = $"Сводка (пропущ.: {applyRes.Skipped.Count})";
-                StatusMessage =
-                    $"Готово за {applyRes.ElapsedMs} мс: обновлено {applyRes.UpdatedCount}, пропущено {applyRes.Skipped.Count}, предупреждений: {applyRes.SuppressedWarnings.Count}.";
-                ApplyCompleted?.Invoke(this, applyRes);
+                ApplyCompleted?.Invoke(this, result.ApplyResult);
             }
-            else if (applyRes.SuppressedWarnings.Count > 0)
-            {
-                SummaryButtonText = $"Сводка (предупр.: {applyRes.SuppressedWarnings.Count})";
-                StatusMessage =
-                    $"Готово за {applyRes.ElapsedMs} мс: обновлено {applyRes.UpdatedCount} эл., подавлено предупреждений Revit: {applyRes.SuppressedWarnings.Count}.";
-            }
-            else
-            {
-                SummaryButtonText = "Сводка";
-                StatusMessage =
-                    $"Готово за {applyRes.ElapsedMs} мс: обновлено {applyRes.UpdatedCount} эл., пропусков и предупреждений нет.";
-            }
+        }
+        catch (OperationCanceledException)
+        {
+            StatusMessage = "Запись отменена.";
         }
         catch (Exception ex)
         {
@@ -518,68 +280,32 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         finally
         {
             IsBusy = false;
+            IsProgressVisible = false;
+            _writeCts?.Dispose();
+            _writeCts = null;
             NotifyCommands();
         }
     }
 
-    /// <summary>
-    /// Загружает элементы активной категории из Revit и пересчитывает план.
-    /// Предыдущая незавершенная загрузка отменяется; IsBusy сбрасывается только «своим» CTS
-    /// (проверка ReferenceEquals) — иначе параллельная загрузка погасила бы индикатор новой.
-    /// OperationCanceledException — штатная отмена более свежим запросом, не ошибка.
-    /// </summary>
-    public async Task ReloadActiveCategoryAsync()
+    private bool CanCancelWrite() => IsProgressVisible;
+
+    [RelayCommand(CanExecute = nameof(CanCancelWrite))]
+    private void CancelWrite() => _writeCts?.Cancel();
+
+    private void OnProgress(NumberingProgress p)
     {
-        _loadCts?.Cancel();
-        _loadCts?.Dispose();
-        var cts = new CancellationTokenSource();
-        _loadCts = cts;
+        ProgressMax = Math.Max(1, p.TotalCount);
+        ProgressValue = p.ProcessedCount;
 
-        IsBusy = true;
-        StatusMessage = $"Загрузка категории «{SelectedCategory.DisplayName}»...";
-
-        try
+        if (p.Stage == NumberingStage.Writing && p.TotalCount > 0)
         {
-            var loadResult = await _appService.LoadCategoryAsync(SelectedCategory.Key, cts.Token);
-            if (cts.IsCancellationRequested)
-            {
-                return;
-            }
-
-            ApplyLoadedCategory(loadResult);
-            await RecomputePlanNowAsync(cts.Token);
-
-            if (HasValidDocument)
-            {
-                StatusMessage = $"Загружено {loadResult.AllElements.Count} элементов за {loadResult.LoadElapsedMs} мс.";
-            }
-        }
-        catch (OperationCanceledException)
-        {
-            // Отменено более новым запросом.
-        }
-        catch (Exception ex)
-        {
-            StatusMessage = "Ошибка загрузки элементов из Revit.";
-            ErrorNotification?.Invoke(this, $"Не удалось загрузить элементы: {ex.Message}");
-        }
-        finally
-        {
-            if (ReferenceEquals(_loadCts, cts))
-            {
-                IsBusy = false;
-            }
+            StatusMessage = $"Запись номеров: {p.ProcessedCount} из {p.TotalCount}";
         }
     }
 
-    /// <summary>
-    /// Применяет результат загрузки: обновляет статус документа; при неактивном/неподдерживаемом
-    /// документе очищает все данные; иначе кеширует снапшоты, множество Id категории
-    /// и сырое выделение Revit, обновляет пересечение выделения с категорией.
-    /// </summary>
     private void ApplyLoadedCategory(CategoryLoadResult loadResult)
     {
-        UpdateDocumentStatus(loadResult.DocumentStatus);
+        Document.Update(loadResult.DocumentStatus);
 
         if (!loadResult.DocumentStatus.HasActiveDocument || !loadResult.DocumentStatus.IsSupported)
         {
@@ -587,61 +313,16 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             return;
         }
 
-        _allElements = loadResult.AllElements;
-        _allElementIds = new HashSet<long>(_allElements.Count);
-        for (int i = 0; i < _allElements.Count; i++)
-        {
-            _allElementIds.Add(_allElements[i].Id);
-        }
-
-        _rawModelSelectionIds = new HashSet<long>(loadResult.SelectedElementIds);
-        RefreshSelectedInCategory();
-        TotalCategoryCount = _allElements.Count;
+        _scopeTracker.SetCategoryData(loadResult.AllElements, loadResult.SelectedElementIds);
+        HasSelectedInModel = _scopeTracker.HasSelectedInModel;
+        TotalCategoryCount = _scopeTracker.TotalCategoryCount;
     }
 
-    /// <summary>Пересекает сырое выделение Revit с Id текущей категории: на охват плана влияют только «свои» элементы.</summary>
-    private void RefreshSelectedInCategory()
-    {
-        if (_rawModelSelectionIds.Count == 0 || _allElementIds.Count == 0)
-        {
-            _selectedInCategoryIds = new List<long>();
-            HasSelectedInModel = false;
-            return;
-        }
-
-        var list = new List<long>();
-        foreach (long id in _rawModelSelectionIds)
-        {
-            if (_allElementIds.Contains(id))
-            {
-                list.Add(id);
-            }
-        }
-
-        _selectedInCategoryIds = list;
-        HasSelectedInModel = list.Count > 0;
-    }
-
-    /// <summary>Обновляет отображаемые свойства документа: заголовок, валидность, текст предупреждения.</summary>
-    private void UpdateDocumentStatus(DocumentStatus status)
-    {
-        _currentDocument = status.Document;
-        DocumentTitle = status.Document?.Title ?? "Нет активного документа";
-        HasValidDocument = status.HasActiveDocument && status.IsSupported;
-        DocumentWarning = status.UnsupportedReason ?? string.Empty;
-        HasDocumentWarning = !string.IsNullOrWhiteSpace(DocumentWarning);
-    }
-
-    /// <summary>
-    /// Полный сброс кешированного состояния модели: снапшоты, план, строки, счетчики, сводка
-    /// и предпросмотр сетки во вьюпорте (документ закрыт или не поддерживается).
-    /// </summary>
     private void ClearData()
     {
-        _allElements = Array.Empty<ElementSnapshot>();
-        _allElementIds = new HashSet<long>();
-        _selectedInCategoryIds = new List<long>();
+        _scopeTracker.Clear();
         _currentPlan = new NumberingPlan(Array.Empty<PlannedElementNumber>(), 0, 0, 0, 0);
+        _isPlanCurrent = false;
         Rows.ReplaceAll(Array.Empty<ElementRowViewModel>());
         TotalCategoryCount = 0;
         VisibleCount = 0;
@@ -652,219 +333,179 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         HasSelectedInModel = false;
         IsSelectionScopeActive = false;
         ScopeDescription = "Нет доступных элементов";
-        _lastApplyResult = null;
-        HasLastApplySummary = false;
-        HasLastApplyWarningsOrSkips = false;
-        SummaryButtonText = "Сводка";
-        ResetViewportPreviewInfo();
-        _ = ClearViewportPreviewSafeAsync();
+        ApplySummary.Reset();
+        ViewportPreview.ResetAndClear();
         NotifyCommands();
     }
 
-    /// <summary>
-    /// Планирует пересчет плана с дебаунсом: отменяет предыдущий отложенный пересчет и запускает новый.
-    /// immediate=true — без задержки (смена выделения, режима конфликтов, охвата).
-    /// </summary>
     private void ScheduleRecompute(bool immediate = false)
     {
-        _recomputeCts?.Cancel();
-        _recomputeCts?.Dispose();
-        var cts = new CancellationTokenSource();
-        _recomputeCts = cts;
-
-        _ = DebounceAndRecomputeAsync(immediate ? 0 : _debounceMs, cts.Token);
+        InvalidatePlan();
+        _ = _recomputeRunner.RunAsync(RecomputePlanNowAsync, immediate ? 0 : _debounceMs);
     }
 
-    /// <summary>Выжидает задержку дебаунса (отменяется более новым вводом) и запускает пересчет.</summary>
-    private async Task DebounceAndRecomputeAsync(int delayMs, CancellationToken ct)
+    /// <summary>Помечает план неактуальным, не убирая его с экрана: «Применить» гаснет до завершения пересчёта.</summary>
+    private void InvalidatePlan()
     {
-        try
-        {
-            if (delayMs > 0)
-            {
-                await Task.Delay(delayMs, ct);
-            }
-
-            if (!ct.IsCancellationRequested)
-            {
-                await RecomputePlanNowAsync(ct);
-            }
-        }
-        catch (OperationCanceledException)
-        {
-            // Ожидаемая отмена при новом вводе пользователя.
-        }
-    }
-
-    /// <summary>
-    /// Пересчитывает план и (при включенной сетке и видимом окне) сцену предпросмотра вне UI-потока (Task.Run):
-    /// снимает слепок всех входных параметров, вызывает ComputePlan/BuildViewportPreview и строит строки таблицы.
-    /// Результат публикуется только если токен не отменен: строки заменяются пакетно, обновляются счетчики,
-    /// описание охвата и графика предпросмотра во вьюпорте.
-    /// </summary>
-    private async Task RecomputePlanNowAsync(CancellationToken ct)
-    {
-        var allElements = _allElements;
-        var selectedIds = _selectedInCategoryIds.ToArray();
-        bool showAll = ShowAllOverride;
-        string search = SearchText;
-        string template = TemplateText;
-        var conflictMode = SelectedConflictMode.Mode;
-        double tolerance = ParseToleranceOrDefault(RowToleranceText, 500.0);
-        int startNumber = ParseStartNumberOrDefault(StartNumberText, 1);
-        bool previewActive = IsViewportPreviewEnabled && _isWindowVisible && HasValidDocument;
-        var docForPreview = _currentDocument;
-
-        var (computation, rowVms, previewScene) = await Task.Run(() =>
-        {
-            ct.ThrowIfCancellationRequested();
-            var calc = _appService.ComputePlan(
-                allElements,
-                selectedIds,
-                showAll,
-                search,
-                template,
-                conflictMode,
-                tolerance,
-                startNumber);
-
-            ct.ThrowIfCancellationRequested();
-            var rows = new List<ElementRowViewModel>(calc.Plan.Items.Count);
-            for (int i = 0; i < calc.Plan.Items.Count; i++)
-            {
-                rows.Add(new ElementRowViewModel(calc.Plan.Items[i]));
-            }
-
-            ct.ThrowIfCancellationRequested();
-            ViewportPreviewScene? scene = previewActive && docForPreview is not null
-                ? _appService.BuildViewportPreview(calc.Plan, tolerance)
-                : null;
-
-            return (calc, rows, scene);
-        }, ct);
-
-        if (ct.IsCancellationRequested)
+        if (!_isPlanCurrent)
         {
             return;
         }
 
-        _currentPlan = computation.Plan;
-        Rows.ReplaceAll(rowVms);
-
-        VisibleCount = computation.VisibleCount;
-        ToWriteCount = computation.Plan.ToWriteCount;
-        ConflictCount = computation.Plan.ConflictCount;
-        SkippedCount = computation.Plan.SkippedCount;
-        UnchangedCount = computation.Plan.UnchangedCount;
-        IsSelectionScopeActive = computation.IsSelectionScopeActive;
-
-        if (computation.IsSelectionScopeActive)
-        {
-            ScopeDescription = $"Охват: выбрано в модели ({computation.BaseScopeCount} из {allElements.Count})";
-        }
-        else if (HasSelectedInModel && ShowAllOverride)
-        {
-            ScopeDescription = $"Охват: видимые в таблице ({computation.VisibleCount} из {allElements.Count}, выделение сброшено)";
-        }
-        else
-        {
-            ScopeDescription = $"Охват: видимые в таблице ({computation.VisibleCount} из {allElements.Count})";
-        }
-
-        if (IsViewportPreviewEnabled && _isWindowVisible && _currentDocument is not null && previewScene is not null)
-        {
-            IsViewportPreviewSimplified = previewScene.IsSimplified;
-            ViewportPreviewHint = previewScene.IsEmpty
-                ? "Сетка: нет элементов на плане"
-                : previewScene.IsSimplified
-                    ? (previewScene.SimplificationNote ?? "Сетка отображается в упрощённом виде")
-                    : $"Сетка на виде: {previewScene.Layers.Count} ур.";
-            HasViewportPreviewInfo = true;
-            _ = UpdateViewportPreviewSafeAsync(_currentDocument, previewScene);
-        }
-        else
-        {
-            ResetViewportPreviewInfo();
-            _ = ClearViewportPreviewSafeAsync();
-        }
-
+        _isPlanCurrent = false;
         NotifyCommands();
     }
 
-    /// <summary>Синхронно валидирует шаблон: ошибки — в TemplateErrorText одной строкой и в HasTemplateErrors.</summary>
-    private void ValidateTemplateImmediate(string? template)
+    private async Task RecomputePlanNowAsync(CancellationToken ct)
     {
-        var validation = _appService.ValidateTemplate(template);
-        HasTemplateErrors = !validation.IsValid;
-        TemplateErrorText = validation.IsValid ? string.Empty : string.Join(" ", validation.Errors);
-    }
+        var version = Interlocked.Increment(ref _recomputeVersion);
+        IsRecomputing = true;
 
-    /// <summary>Копирует текущие значения UI (категория, режим конфликтов, допуск, стартовый номер, шаблон) в объект настроек.</summary>
-    private void UpdateSettingsFromUi()
-    {
-        _settings.LastCategoryKey = SelectedCategory.Key;
-        _settings.ConflictResolutionMode = SelectedConflictMode.Mode;
-        _settings.RowToleranceMm = ParseToleranceOrDefault(RowToleranceText, _settings.RowToleranceMm);
-        _settings.StartNumber = ParseStartNumberOrDefault(StartNumberText, _settings.StartNumber);
-        _settings.Categories[SelectedCategory.Key] = new CategorySettings { Template = TemplateText };
-    }
-
-    /// <summary>Ищет опцию списка по доменному режиму; неизвестное значение — первая опция («Пропускать конфликтующие»).</summary>
-    private ConflictModeOption FindConflictOption(ConflictResolutionMode mode)
-    {
-        for (int i = 0; i < ConflictModes.Count; i++)
+        try
         {
-            if (ConflictModes[i].Mode == mode)
+            var allElements = _scopeTracker.AllElements;
+            var selectedIds = _scopeTracker.SelectedInCategoryIds.ToArray();
+            bool showAll = Settings.ShowAllOverride;
+            string search = Settings.SearchText;
+            string template = Settings.TemplateText;
+            var conflictMode = Settings.SelectedConflictMode.Mode;
+            double columnWidthMm = Settings.GetEffectiveColumnWidthMm();
+            double rowHeightMm = Settings.GetEffectiveRowHeightMm();
+            int startNumber = Settings.GetEffectiveStartNumber();
+            bool previewActive = ViewportPreview.ShouldBuildScene(Document.HasValidDocument);
+            var docForPreview = Document.CurrentDocument;
+
+            var (computation, previewScene) = await Task.Run(() =>
             {
-                return ConflictModes[i];
+                ct.ThrowIfCancellationRequested();
+                var calc = _appService.ComputePlan(
+                    allElements,
+                    selectedIds,
+                    showAll,
+                    search,
+                    template,
+                    conflictMode,
+                    columnWidthMm,
+                    rowHeightMm,
+                    startNumber);
+
+                ct.ThrowIfCancellationRequested();
+                ViewportPreviewScene? scene = previewActive && docForPreview is not null
+                    ? ViewportPreview.BuildScene(calc.Plan, columnWidthMm, rowHeightMm)
+                    : null;
+
+                return (calc, scene);
+            }, ct);
+
+            // Пока считали, пришёл более новый запрос — результат устарел, не публикуем.
+            if (ct.IsCancellationRequested || version != Volatile.Read(ref _recomputeVersion))
+            {
+                return;
+            }
+
+            _currentPlan = computation.Plan;
+            _isPlanCurrent = true;
+            ApplyRows(computation.Plan);
+
+            VisibleCount = computation.VisibleCount;
+            ToWriteCount = computation.Plan.ToWriteCount;
+            ConflictCount = computation.Plan.ConflictCount;
+            SkippedCount = computation.Plan.SkippedCount;
+            UnchangedCount = computation.Plan.UnchangedCount;
+            IsSelectionScopeActive = computation.IsSelectionScopeActive;
+            ScopeDescription = _scopeTracker.FormatScopeDescription(computation, showAll);
+
+            ViewportPreview.PublishScene(Document.CurrentDocument, previewScene);
+            NotifyCommands();
+        }
+        finally
+        {
+            if (version == Volatile.Read(ref _recomputeVersion))
+            {
+                IsRecomputing = false;
             }
         }
-
-        return ConflictModes[0];
-    }
-
-    /// <summary>Парсит допуск рядов: запятая заменяется точкой, InvariantCulture; невалидное или отрицательное значение — fallback.</summary>
-    private static double ParseToleranceOrDefault(string? raw, double fallback)
-    {
-        if (double.TryParse(raw?.Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out double parsed)
-            && parsed >= 0)
-        {
-            return parsed;
-        }
-
-        return fallback;
-    }
-
-    /// <summary>Парсит стартовый номер: невалидное значение или &lt; 1 — fallback.</summary>
-    private static int ParseStartNumberOrDefault(string? raw, int fallback)
-    {
-        if (int.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsed)
-            && parsed >= 1)
-        {
-            return parsed;
-        }
-
-        return fallback;
-    }
-
-    /// <summary>Обновляет доступность команд «Применить» и «Сводка» (CanExecute зависит от нескольких свойств сразу).</summary>
-    private void NotifyCommands()
-    {
-        ApplyCommand.NotifyCanExecuteChanged();
-        OpenSummaryCommand.NotifyCanExecuteChanged();
     }
 
     /// <summary>
-    /// Событие Revit (из потока Revit): неподдерживаемый/закрытый документ — очистка данных;
-    /// переключение на другой документ — сброс «игнорировать выделение» и полная перезагрузка категории.
-    /// Смена вида в том же документе данных не трогает.
+    /// Показывает план: если состав и порядок элементов не изменились — обновляет строки на месте
+    /// (без Reset и потери прокрутки), иначе — одна замена содержимого.
     /// </summary>
+    private void ApplyRows(NumberingPlan plan)
+    {
+        var items = plan.Items;
+
+        if (Rows.Count == items.Count)
+        {
+            bool sameOrder = true;
+            for (int i = 0; i < items.Count; i++)
+            {
+                if (Rows[i].ElementId != items[i].Element.Id)
+                {
+                    sameOrder = false;
+                    break;
+                }
+            }
+
+            if (sameOrder)
+            {
+                for (int i = 0; i < items.Count; i++)
+                {
+                    Rows[i].Update(items[i]);
+                }
+
+                return;
+            }
+        }
+
+        var rows = new List<ElementRowViewModel>(items.Count);
+        for (int i = 0; i < items.Count; i++)
+        {
+            rows.Add(new ElementRowViewModel(items[i]));
+        }
+
+        Rows.ReplaceAll(rows);
+    }
+
+    private void NotifyCommands()
+    {
+        ApplyCommand.NotifyCanExecuteChanged();
+        ApplySummary.NotifyCanExecuteChanged();
+    }
+
+    private void OnSettingsCategoryChanged(object? sender, EventArgs e)
+    {
+        if (_isInitialized)
+        {
+            _ = ReloadActiveCategoryAsync();
+        }
+    }
+
+    private void OnSettingsRecomputeRequested(object? sender, bool immediate) =>
+        ScheduleRecompute(immediate);
+
+    private void OnSettingsTemplateValidationChanged(object? sender, EventArgs e) =>
+        NotifyCommands();
+
+    private void OnPreviewEnabledRequested(object? sender, EventArgs e) =>
+        ScheduleRecompute(immediate: true);
+
+    private void OnSummaryRequestedForward(object? sender, ApplyResult result) =>
+        SummaryRequested?.Invoke(this, result);
+
+    private void OnDocumentPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(DocumentStatusViewModel.HasValidDocument))
+        {
+            NotifyCommands();
+        }
+    }
+
     private void OnActiveDocumentChanged(object? sender, DocumentStatus status)
     {
-        PostToUi(() =>
+        _dispatcher.Post(() =>
         {
-            bool documentSwitched = _currentDocument?.Key != status.Document?.Key;
-            UpdateDocumentStatus(status);
+            bool documentSwitched = Document.Update(status);
 
             if (!status.HasActiveDocument || !status.IsSupported)
             {
@@ -875,117 +516,89 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
             if (documentSwitched)
             {
-                _suppressSideEffects = true;
-                ShowAllOverride = false;
-                _suppressSideEffects = false;
+                Settings.ResetShowAllOverrideSilently();
                 _ = ReloadActiveCategoryAsync();
             }
         });
     }
 
-    /// <summary>Закрывается активный документ — сбрасываем данные и показываем «Активный документ закрыт.» (чужой документ игнорируется).</summary>
     private void OnDocumentClosing(object? sender, DocumentIdentity closingDoc)
     {
-        PostToUi(() =>
+        _dispatcher.Post(() =>
         {
-            if (_currentDocument?.Key == closingDoc.Key)
+            if (Document.CurrentDocument?.Key == closingDoc.Key)
             {
-                _currentDocument = null;
-                UpdateDocumentStatus(new DocumentStatus(false, false, "Документ закрывается...", null));
+                Document.MarkClosing();
                 ClearData();
                 StatusMessage = "Активный документ закрыт.";
             }
         });
     }
 
-    /// <summary>
-    /// Выделение Revit изменилось (событие доступно в Revit 2023+): обновляет пересечение с категорией;
-    /// если появились «свои» выделенные — сбрасывает «игнорировать выделение» (пользователь явно
-    /// выбрал элементы), затем немедленный пересчет плана. До инициализации и без валидного документа — игнорируется.
-    /// </summary>
     private void OnSelectionChanged(object? sender, IReadOnlyCollection<long> selectedIds)
     {
-        PostToUi(() =>
+        _dispatcher.Post(() =>
         {
-            if (!HasValidDocument || !_isInitialized)
+            if (!Document.HasValidDocument || !_isInitialized)
             {
                 return;
             }
 
-            _rawModelSelectionIds = new HashSet<long>(selectedIds);
-            RefreshSelectedInCategory();
-
-            if (_selectedInCategoryIds.Count > 0 && ShowAllOverride)
+            HasSelectedInModel = _scopeTracker.UpdateRawSelection(selectedIds);
+            if (HasSelectedInModel && Settings.ShowAllOverride)
             {
-                _suppressSideEffects = true;
-                ShowAllOverride = false;
-                _suppressSideEffects = false;
+                Settings.ResetShowAllOverrideSilently();
             }
 
             ScheduleRecompute(immediate: true);
         });
     }
 
-    /// <summary>Исполняет действие в UI-потоке: напрямую, если уже в нем, иначе через SynchronizationContext, захваченный в конструкторе.</summary>
-    private void PostToUi(Action action)
+    /// <summary>Модель изменилась извне (транзакция/undo/redo) — перечитываем данные с дебаунсом, игнорируя собственную запись.</summary>
+    private void OnDocumentChanged(object? sender, DocumentIdentity identity)
     {
-        if (_uiContext is null || Thread.CurrentThread.ManagedThreadId == _uiThreadId)
+        _dispatcher.Post(() =>
         {
-            action();
-        }
-        else
-        {
-            _uiContext.Post(_ => action(), null);
-        }
+            if (!_isInitialized || !Document.HasValidDocument)
+            {
+                return;
+            }
+
+            // Собственная транзакция записи тоже поднимает DocumentChanged — после неё пересчёт идёт явно.
+            if (IsBusy)
+            {
+                return;
+            }
+
+            // Пока событие доставлялось, документ мог смениться.
+            if (Document.CurrentDocument?.Key != identity.Key)
+            {
+                return;
+            }
+
+            InvalidatePlan();
+            _ = _loadRunner.RunAsync(LoadCategoryAndRecomputeAsync, delayMs: _modelDebounceMs);
+        });
     }
 
-    /// <summary>Сбрасывает поля статуса предпросмотра сетки в подвале окна.</summary>
-    private void ResetViewportPreviewInfo()
-    {
-        ViewportPreviewHint = string.Empty;
-        HasViewportPreviewInfo = false;
-        IsViewportPreviewSimplified = false;
-    }
-
-    /// <summary>Безопасно передает сцену предпросмотра в CAD-адаптер без проброса исключений в UI-поток.</summary>
-    private async Task UpdateViewportPreviewSafeAsync(DocumentIdentity document, ViewportPreviewScene scene)
-    {
-        try
-        {
-            await _appService.UpdateViewportPreviewAsync(document, scene);
-        }
-        catch
-        {
-            // Ошибки обновления вьюпорта не должны ломать UI-поток.
-        }
-    }
-
-    /// <summary>Безопасно очищает предпросмотр во вьюпорте без проброса исключений в UI-поток.</summary>
-    private async Task ClearViewportPreviewSafeAsync()
-    {
-        try
-        {
-            await _appService.ClearViewportPreviewAsync();
-        }
-        catch
-        {
-            // Ошибки очистки вьюпорта не должны ломать UI-поток.
-        }
-    }
-
-    /// <summary>Очищает предпросмотр во вьюпорте, отписывается от событий документов и отменяет незавершенные загрузки/пересчеты.</summary>
+    /// <summary>Очищает предпросмотр во вьюпорте, отписывается от событий и отменяет незавершенные операции.</summary>
     public void Dispose()
     {
-        _isWindowVisible = false;
-        _ = ClearViewportPreviewSafeAsync();
+        ViewportPreview.DisposeClear();
 
         _eventsSource.ActiveDocumentChanged -= OnActiveDocumentChanged;
         _eventsSource.DocumentClosing -= OnDocumentClosing;
+        _eventsSource.DocumentChanged -= OnDocumentChanged;
         _eventsSource.SelectionChanged -= OnSelectionChanged;
 
-        _recomputeCts?.Cancel();
-        _recomputeCts?.Dispose();
-        _loadCts?.Cancel();
-        _loadCts?.Dispose();
+        Settings.CategoryChanged -= OnSettingsCategoryChanged;
+        Settings.RecomputeRequested -= OnSettingsRecomputeRequested;
+        Settings.TemplateValidationChanged -= OnSettingsTemplateValidationChanged;
+        ViewportPreview.PreviewEnabledRequested -= OnPreviewEnabledRequested;
+        ApplySummary.SummaryRequested -= OnSummaryRequestedForward;
+        Document.PropertyChanged -= OnDocumentPropertyChanged;
+
+        _recomputeRunner.Dispose();
+        _loadRunner.Dispose();
     }
 }

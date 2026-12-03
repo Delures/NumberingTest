@@ -44,7 +44,7 @@ public sealed class JsonSettingsRepository : ISettingsRepository
     /// <summary>
     /// Читает настройки из JSON. При отсутствии файла, пустом содержимом или ошибке разбора
     /// возвращает значения по умолчанию; поврежденный файл копируется в *.corrupt.&lt;время&gt;.bak.
-    /// Значения за пределами допустимого (RowToleranceMm &lt; 0, StartNumber &lt; 1) исправляются на стандартные.
+    /// Значения за пределами допустимого (ColumnWidthMm &lt; 1, RowHeightMm &lt; 1, StartNumber &lt; 1) исправляются на стандартные.
     /// Потокобезопасно (lock).
     /// </summary>
     public PluginSettings Load()
@@ -74,9 +74,14 @@ public sealed class JsonSettingsRepository : ISettingsRepository
                     settings.Categories ?? new Dictionary<string, CategorySettings>(),
                     StringComparer.OrdinalIgnoreCase);
 
-                if (settings.RowToleranceMm < 0)
+                if (settings.ColumnWidthMm < 1)
                 {
-                    settings.RowToleranceMm = 500.0;
+                    settings.ColumnWidthMm = 1000.0;
+                }
+
+                if (settings.RowHeightMm < 1)
+                {
+                    settings.RowHeightMm = 500.0;
                 }
 
                 if (settings.StartNumber < 1)

@@ -17,7 +17,8 @@ public interface INumberingPlanner
     /// <param name="scopedElements">Элементы текущего охвата (выделенные в модели или все элементы категории).</param>
     /// <param name="template">Разобранный шаблон нумерации.</param>
     /// <param name="conflictMode">Стратегия разрешения конфликтов: пропуск или разрешение дубликатов.</param>
-    /// <param name="rowToleranceMm">Допуск кластеризации в полосу ряда, мм (по умолчанию 500).</param>
+    /// <param name="columnWidthMm">Ширина столбца сетки сортировки, мм (по умолчанию 1000).</param>
+    /// <param name="rowHeightMm">Высота ряда сетки сортировки, мм (по умолчанию 500).</param>
     /// <param name="startNumber">Стартовое значение счетчика на каждом уровне; значения меньше 1 приводят к 1.</param>
     /// <returns>План со всеми элементами охвата в порядке нумерации и сводными счетчиками.</returns>
     NumberingPlan BuildPlan(
@@ -25,6 +26,7 @@ public interface INumberingPlanner
         IReadOnlyList<ElementSnapshot> scopedElements,
         NumberingTemplate template,
         ConflictResolutionMode conflictMode,
-        double rowToleranceMm = 500.0,
+        double columnWidthMm = 1000.0,
+        double rowHeightMm = 500.0,
         int startNumber = 1);
 }

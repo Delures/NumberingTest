@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using NumberingPlugin.Domain.Models;
 using NumberingPlugin.Domain.Services;
 using Xunit.Abstractions;
@@ -36,8 +36,8 @@ public sealed class PerformanceBenchmarkTests
         }
 
         var parser = new NumberingTemplateParser();
-        var template = parser.Parse("Д-{Уровень}-{N:000}").Template!;
-        var planner = new NumberingPlanner(new RowClusterSpatialSorter());
+        var template = parser.Parse("Д-{Уровень}-{N:3}").Template!;
+        var planner = new NumberingPlanner(new SpatialGridSorter());
 
         // Warmup JIT
         _ = planner.BuildPlan(elements.Take(200).ToList(), elements.Take(100).ToList(), template, ConflictResolutionMode.SkipConflictingElements);
@@ -48,11 +48,11 @@ public sealed class PerformanceBenchmarkTests
         swSearch.Stop();
 
         var swPlanAll = Stopwatch.StartNew();
-        var planAll = planner.BuildPlan(elements, elements, template, ConflictResolutionMode.SkipConflictingElements, 500.0);
+        var planAll = planner.BuildPlan(elements, elements, template, ConflictResolutionMode.SkipConflictingElements, 1000.0, 500.0);
         swPlanAll.Stop();
 
         var swPlanSubset = Stopwatch.StartNew();
-        var planSubset = planner.BuildPlan(elements, filtered, template, ConflictResolutionMode.SkipConflictingElements, 500.0);
+        var planSubset = planner.BuildPlan(elements, filtered, template, ConflictResolutionMode.SkipConflictingElements, 1000.0, 500.0);
         swPlanSubset.Stop();
 
         _output.WriteLine($"Search (15k -> {filtered.Count}): {swSearch.ElapsedMilliseconds} ms");

@@ -41,14 +41,9 @@ public sealed class NumberingTemplate
                     sb.Append(levelName);
                     break;
                 case SequenceToken seq:
-                    if (seq.PaddingWidth > 1)
-                    {
-                        sb.Append(sequenceNumber.ToString("D" + seq.PaddingWidth, CultureInfo.InvariantCulture));
-                    }
-                    else
-                    {
-                        sb.Append(sequenceNumber.ToString(CultureInfo.InvariantCulture));
-                    }
+                    sb.Append(seq.PaddingWidth is int width
+                        ? sequenceNumber.ToString("D" + width, CultureInfo.InvariantCulture)
+                        : sequenceNumber.ToString(CultureInfo.InvariantCulture));
                     break;
             }
         }

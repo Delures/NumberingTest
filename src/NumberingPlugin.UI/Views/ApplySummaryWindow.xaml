@@ -11,8 +11,16 @@
         Height="440"
         MinWidth="460"
         MinHeight="320"
-        Background="#F8FAFC"
+        Background="{DynamicResource WindowBackgroundBrush}"
         WindowStartupLocation="CenterOwner">
+
+    <Window.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="/NumberingPlugin.UI;component/Resources/Theme.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+        </ResourceDictionary>
+    </Window.Resources>
 
     <Grid Margin="16">
         <Grid.RowDefinitions>
@@ -21,33 +29,24 @@
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <Border Grid.Row="0"
-                Background="#FFFFFF"
-                BorderBrush="#E2E8F0"
-                BorderThickness="1"
-                CornerRadius="6"
-                Padding="12"
-                Margin="0,0,0,12">
+        <Border Grid.Row="0" Style="{StaticResource CardBorder}" Margin="0,0,0,12">
             <StackPanel>
                 <TextBlock Text="Операция выполнена одним шагом в журнале отмены Revit"
                            FontSize="14"
                            FontWeight="SemiBold"
-                           Foreground="#0F172A" />
+                           Foreground="{StaticResource TextPrimaryBrush}" />
                 <TextBlock Text="{Binding StatsText}"
                            Margin="0,6,0,0"
                            FontSize="13"
-                           Foreground="#334155" />
+                           Foreground="{StaticResource TextSecondaryBrush}" />
             </StackPanel>
         </Border>
 
         <TabControl Grid.Row="1">
             <TabItem Header="{Binding SkippedHeader}">
-                <DataGrid ItemsSource="{Binding Skipped}"
-                          AutoGenerateColumns="False"
-                          IsReadOnly="True"
-                          HeadersVisibility="Column"
-                          GridLinesVisibility="Horizontal"
-                          HorizontalGridLinesBrush="#E2E8F0">
+                <DataGrid Style="{StaticResource ReadOnlyDataGrid}"
+                          BorderThickness="0"
+                          ItemsSource="{Binding Skipped}">
                     <DataGrid.Columns>
                         <DataGridTextColumn Header="ElementId" Binding="{Binding ElementId}" Width="95" />
                         <DataGridTextColumn Header="Элемент" Binding="{Binding ElementName}" Width="*" />
@@ -63,10 +62,10 @@
 
         <Button Grid.Row="2"
                 Content="Закрыть"
+                Style="{StaticResource SecondaryButton}"
                 Width="110"
                 HorizontalAlignment="Right"
                 Margin="0,12,0,0"
-                Padding="12,6"
                 IsDefault="True"
                 Click="OnCloseClick" />
     </Grid>

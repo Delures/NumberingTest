@@ -12,9 +12,6 @@ namespace NumberingPlugin.Revit.Services;
 /// </summary>
 internal static class RevitElementLocationExtractor
 {
-    /// <summary>Коэффициент перевода внутренних единиц Revit (футы) в миллиметры.</summary>
-    private const double FeetToMillimeters = 304.8;
-
     /// <summary>
     /// Позиция элемента в мм по стратегии категории:
     /// CurveTopLeft — «верхняя левая» точка кривой (линии) через доменный SpatialPointSelector.SelectTopLeft;
@@ -136,9 +133,12 @@ internal static class RevitElementLocationExtractor
         return SpatialPointSelector.SelectTopLeft(points);
     }
 
-    /// <summary>Переводит XYZ (футы) в доменный Point3D (миллиметры).</summary>
+    /// <summary>Переводит XYZ (внутренние единицы Revit) в доменный Point3D (миллиметры).</summary>
     private static Point3D ToPoint3DMm(XYZ xyz) =>
-        new(xyz.X * FeetToMillimeters, xyz.Y * FeetToMillimeters, xyz.Z * FeetToMillimeters);
+        new(
+            UnitUtils.ConvertFromInternalUnits(xyz.X, UnitTypeId.Millimeters),
+            UnitUtils.ConvertFromInternalUnits(xyz.Y, UnitTypeId.Millimeters),
+            UnitUtils.ConvertFromInternalUnits(xyz.Z, UnitTypeId.Millimeters));
 
     /// <summary>Точка размещения элемента (LocationPoint.Point) или null, если размещение не точечное.</summary>
     private static XYZ? TryGetLocationPoint(Element element)

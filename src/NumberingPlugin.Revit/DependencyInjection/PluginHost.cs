@@ -53,13 +53,15 @@ internal sealed class PluginHost : IDisposable
 
         // Domain
         services.AddSingleton<ITemplateParser, NumberingTemplateParser>();
-        services.AddSingleton<ISpatialSorter, RowClusterSpatialSorter>();
+        services.AddSingleton<ISpatialSorter, SpatialGridSorter>();
         services.AddSingleton<INumberingPlanner, NumberingPlanner>();
         services.AddSingleton<IViewportPreviewBuilder, ViewportPreviewBuilder>();
 
         // Application & Persistence
         services.AddSingleton<IAppLogger>(_ => new FileAppLogger());
         services.AddSingleton<ISettingsRepository>(sp => new JsonSettingsRepository(sp.GetRequiredService<IAppLogger>()));
+        services.AddSingleton<NumberingSettingsService>();
+        services.AddSingleton<ViewportPreviewApplicationService>();
         services.AddSingleton<NumberingApplicationService>();
 
         // Revit Infrastructure

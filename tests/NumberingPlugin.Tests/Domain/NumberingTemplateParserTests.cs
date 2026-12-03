@@ -9,7 +9,7 @@ public sealed class NumberingTemplateParserTests
     [Fact]
     public void Parse_ValidStandardTemplate_FormatsCorrectly()
     {
-        var result = _parser.Parse("Д-{Уровень}-{N:000}");
+        var result = _parser.Parse("Д-{Уровень}-{N:3}");
 
         Assert.True(result.IsValid);
         Assert.NotNull(result.Template);
@@ -27,12 +27,22 @@ public sealed class NumberingTemplateParserTests
     }
 
     [Fact]
-    public void Parse_EscapedBraces_FormatsLiteralBraces()
+    public void Parse_SingleDigitPadding_FormatsCorrectly()
     {
-        var result = _parser.Parse("{{A}}-{N:00}");
+        var result = _parser.Parse("{N:1}");
 
         Assert.True(result.IsValid);
-        Assert.Equal("{A}-05", result.Template!.Format("1", 5));
+        Assert.Equal("7", result.Template!.Format("1", 7));
+        Assert.Equal("12", result.Template!.Format("1", 12));
+    }
+
+    [Fact]
+    public void Parse_BackslashEscapes_FormatsLiteralBracesAndBackslash()
+    {
+        var result = _parser.Parse(@"\{A\}-{N:2}-\\x");
+
+        Assert.True(result.IsValid);
+        Assert.Equal("{A}-05-\\x", result.Template!.Format("1", 5));
     }
 
     [Theory]
@@ -49,13 +59,12 @@ public sealed class NumberingTemplateParserTests
 
     [Theory]
     [InlineData("Д-{Уровень}")]
-    [InlineData("Д-{Уровень}-{N:000")]
-    [InlineData("Д-{Уровень}-N:000}")]
+    [InlineData("Д-{Уровень}-{N:3")]
     [InlineData("Д-{Уровень}-{N:abc}")]
-    [InlineData("Д-{Уровень}-{N:0000000000}")]
-    [InlineData("Д-{Категория}-{N:000}")]
-    [InlineData("Д-{}-{N:000}")]
-    [InlineData("Д-{{Уровень}-{N:00}")]
+    [InlineData("Д-{Уровень}-{N:}")]
+    [InlineData("Д-{Уровень}-{N:0}")]
+    [InlineData("Д-{Категория}-{N:3}")]
+    [InlineData("Д-{}-{N:3}")]
     public void Parse_InvalidPattern_ReturnsErrorsImmediately(string pattern)
     {
         var result = _parser.Parse(pattern);

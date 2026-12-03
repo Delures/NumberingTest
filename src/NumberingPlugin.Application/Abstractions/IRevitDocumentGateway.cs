@@ -16,5 +16,8 @@ public interface IRevitDocumentGateway
     Task<CategoryLoadResult> LoadCategoryAsync(string categoryKey, CancellationToken ct = default);
 
     /// <summary>Записывает номера в модель одной транзакцией и перечитывает категорию для актуального состояния UI.</summary>
-    Task<ApplyWithReloadResult> ApplyNumberingAsync(NumberingApplyRequest request, CancellationToken ct = default);
+    Task<ApplyWithReloadResult> ApplyNumberingAsync(
+        NumberingApplyRequest request,
+        CancellationToken ct = default,
+        IProgress<NumberingProgress>? progress = null);
 }

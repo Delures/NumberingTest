@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using NumberingPlugin.Domain.Models;
 
@@ -5,7 +6,8 @@ namespace NumberingPlugin.Domain.Services;
 
 /// <summary>
 /// Парсер и валидатор строковых шаблонов нумерации.
-/// Поддерживает подстановки {Уровень} ({Level}), {N}, {N:000} и экранирование {{ / }}.
+/// Поддерживает подстановки {Уровень} ({Level}), {N}, {N:3} (число = мин. ширина)
+/// и экранирование обратным слэшем: \{ → «{», \} → «}», \\ → «\».
 /// </summary>
 public sealed class NumberingTemplateParser : ITemplateParser
 {
@@ -24,58 +26,45 @@ public sealed class NumberingTemplateParser : ITemplateParser
 
         string input = pattern!;
         var tokens = new List<TemplateToken>();
-        var literalBuilder = new StringBuilder();
+        var literal = new StringBuilder();
         bool hasSequenceToken = false;
 
         int i = 0;
         while (i < input.Length)
         {
             char ch = input[i];
-            if (ch == '{')
+
+            if (ch == '\\')
             {
-                if (i + 1 < input.Length && input[i + 1] == '{')
+                // Экранирование: следующий символ — литерал; висячий слэш в конце — просто «\».
+                if (i + 1 < input.Length)
                 {
-                    literalBuilder.Append('{');
+                    literal.Append(input[i + 1]);
                     i += 2;
-                    continue;
                 }
-
-                FlushLiteral(literalBuilder, tokens);
-                int tokenStart = i;
-                i++;
-
-                var placeholderBuilder = new StringBuilder();
-                bool closed = false;
-                while (i < input.Length)
+                else
                 {
-                    char inner = input[i];
-                    if (inner == '{')
-                    {
-                        errors.Add($"Недопустимая вложенная скобка '{{' на позиции {i + 1}.");
-                        break;
-                    }
-
-                    if (inner == '}')
-                    {
-                        closed = true;
-                        i++;
-                        break;
-                    }
-
-                    placeholderBuilder.Append(inner);
+                    literal.Append('\\');
                     i++;
                 }
 
-                if (!closed)
+                continue;
+            }
+
+            if (ch == '{')
+            {
+                FlushLiteral(literal, tokens);
+                int tokenStart = i;
+                int close = input.IndexOf('}', i + 1);
+                if (close < 0)
                 {
-                    if (errors.Count == 0)
-                    {
-                        errors.Add($"Незакрытая фигурная скобка '{{' на позиции {tokenStart + 1}.");
-                    }
+                    errors.Add($"Незакрытая фигурная скобка '{{' на позиции {tokenStart + 1}.");
                     break;
                 }
 
-                string rawToken = placeholderBuilder.ToString().Trim();
+                string rawToken = input.Substring(i + 1, close - i - 1).Trim();
+                i = close + 1;
+
                 if (rawToken.Length == 0)
                 {
                     errors.Add($"Пустая подстановка '{{}}' на позиции {tokenStart + 1}.");
@@ -88,37 +77,27 @@ public sealed class NumberingTemplateParser : ITemplateParser
                     {
                         hasSequenceToken = true;
                     }
+
                     tokens.Add(parsedToken!);
                 }
                 else if (tokenError is not null)
                 {
                     errors.Add(tokenError);
                 }
-            }
-            else if (ch == '}')
-            {
-                if (i + 1 < input.Length && input[i + 1] == '}')
-                {
-                    literalBuilder.Append('}');
-                    i += 2;
-                    continue;
-                }
 
-                errors.Add($"Лишняя закрывающая скобка '}}' на позиции {i + 1}.");
-                i++;
+                continue;
             }
-            else
-            {
-                literalBuilder.Append(ch);
-                i++;
-            }
+
+            // Одиночная «}» вне токена — обычный литерал (экранирование здесь не требуется).
+            literal.Append(ch);
+            i++;
         }
 
-        FlushLiteral(literalBuilder, tokens);
+        FlushLiteral(literal, tokens);
 
         if (!hasSequenceToken)
         {
-            errors.Add("Шаблон должен содержать счетчик {N} или {N:000}.");
+            errors.Add("Шаблон должен содержать счётчик {N} или {N:3}.");
         }
 
         if (errors.Count > 0)
@@ -154,7 +133,7 @@ public sealed class NumberingTemplateParser : ITemplateParser
 
         if (rawToken.Equals("N", StringComparison.OrdinalIgnoreCase))
         {
-            token = new SequenceToken(1);
+            token = new SequenceToken(null);
             return true;
         }
 
@@ -166,31 +145,19 @@ public sealed class NumberingTemplateParser : ITemplateParser
 
             if (key.Equals("N", StringComparison.OrdinalIgnoreCase))
             {
-                if (format.Length is >= 1 and <= 9 && IsAllZeros(format))
+                if (int.TryParse(format, NumberStyles.None, CultureInfo.InvariantCulture, out int width)
+                    && width >= 1)
                 {
-                    token = new SequenceToken(format.Length);
+                    token = new SequenceToken(width);
                     return true;
                 }
 
-                error = $"Неверный формат разрядности '{{{rawToken}}}'. Используйте нули, например {{N:000}} (от 1 до 9 цифр).";
+                error = $"Неверный формат разрядности '{{{rawToken}}}'. Используйте {{N:3}} (число от 1).";
                 return false;
             }
         }
 
-        error = $"Неизвестная подстановка '{{{rawToken}}}'. Доступны: {{Уровень}}, {{N}}, {{N:000}}.";
+        error = $"Неизвестная подстановка '{{{rawToken}}}'. Доступны: {{Уровень}}, {{N}}, {{N:3}}.";
         return false;
-    }
-
-    private static bool IsAllZeros(string value)
-    {
-        for (int i = 0; i < value.Length; i++)
-        {
-            if (value[i] != '0')
-            {
-                return false;
-            }
-        }
-
-        return true;
     }
 }

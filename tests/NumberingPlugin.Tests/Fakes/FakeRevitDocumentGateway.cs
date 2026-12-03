@@ -1,3 +1,4 @@
+using NumberingPlugin.Application;
 using NumberingPlugin.Application.Abstractions;
 using NumberingPlugin.Application.Models;
 using NumberingPlugin.Domain.Models;
@@ -47,7 +48,10 @@ internal sealed class FakeRevitDocumentGateway : IRevitDocumentGateway
             2));
     }
 
-    public Task<ApplyWithReloadResult> ApplyNumberingAsync(NumberingApplyRequest request, CancellationToken ct = default)
+    public Task<ApplyWithReloadResult> ApplyNumberingAsync(
+        NumberingApplyRequest request,
+        CancellationToken ct = default,
+        IProgress<NumberingProgress>? progress = null)
     {
         LastApplyRequest = request;
 

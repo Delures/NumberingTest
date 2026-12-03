@@ -1,4 +1,4 @@
-using NumberingPlugin.Domain.Models;
+﻿using NumberingPlugin.Domain.Models;
 using NumberingPlugin.Domain.Services;
 
 namespace NumberingPlugin.Tests.Domain;
@@ -6,12 +6,12 @@ namespace NumberingPlugin.Tests.Domain;
 public sealed class NumberingPlannerTests
 {
     private readonly NumberingTemplateParser _parser = new();
-    private readonly NumberingPlanner _planner = new(new RowClusterSpatialSorter());
+    private readonly NumberingPlanner _planner = new(new SpatialGridSorter());
 
     [Fact]
     public void BuildPlan_ResetsCounterPerLevel_AndOrdersLevelsByElevationWithUnleveledLast()
     {
-        var template = _parser.Parse("Д-{Уровень}-{N:00}").Template!;
+        var template = _parser.Parse("Д-{Уровень}-{N:2}").Template!;
         var elements = new[]
         {
             new ElementSnapshot(1, "NoLevel", null, null, null, "", new Point3D(0, 0, 0), false),
@@ -41,7 +41,7 @@ public sealed class NumberingPlannerTests
     [Fact]
     public void BuildPlan_DetectsOutsideConflict_AndAppliesEachConflictStrategy()
     {
-        var template = _parser.Parse("Д-{Уровень}-{N:000}").Template!;
+        var template = _parser.Parse("Д-{Уровень}-{N:3}").Template!;
         var scoped = new[]
         {
             new ElementSnapshot(1, "Door-1", 10, "L1", 0, "", new Point3D(0, 1000, 0), false),
@@ -69,7 +69,7 @@ public sealed class NumberingPlannerTests
     [Fact]
     public void BuildPlan_ReadOnlyElement_PreservesSpatialSlotAndIsSkipped()
     {
-        var template = _parser.Parse("{N:00}").Template!;
+        var template = _parser.Parse("{N:2}").Template!;
         var elements = new[]
         {
             new ElementSnapshot(1, "E1", 10, "L1", 0, "OLD", new Point3D(0, 0, 0), true, "Занят пользователем"),

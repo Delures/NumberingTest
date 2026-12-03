@@ -13,8 +13,11 @@ public sealed class PluginSettings
     /// <summary>Выбранный режим разрешения конфликтов нумерации.</summary>
     public ConflictResolutionMode ConflictResolutionMode { get; set; } = ConflictResolutionMode.SkipConflictingElements;
 
-    /// <summary>Допуск кластеризации элементов в полосу ряда, мм (по умолчанию 500).</summary>
-    public double RowToleranceMm { get; set; } = 500.0;
+    /// <summary>Ширина столбца сетки сортировки, мм (по умолчанию 1000).</summary>
+    public double ColumnWidthMm { get; set; } = 1000.0;
+
+    /// <summary>Высота ряда сетки сортировки, мм (по умолчанию 500).</summary>
+    public double RowHeightMm { get; set; } = 500.0;
 
     /// <summary>Стартовое значение счетчика нумерации на каждом уровне (по умолчанию 1).</summary>
     public int StartNumber { get; set; } = 1;
@@ -31,7 +34,8 @@ public sealed class PluginSettings
         {
             LastCategoryKey = LastCategoryKey,
             ConflictResolutionMode = ConflictResolutionMode,
-            RowToleranceMm = RowToleranceMm,
+            ColumnWidthMm = ColumnWidthMm,
+            RowHeightMm = RowHeightMm,
             StartNumber = StartNumber,
             Categories = new Dictionary<string, CategorySettings>(StringComparer.OrdinalIgnoreCase)
         };
