@@ -5,7 +5,7 @@ namespace NumberingPlugin.Domain.Models;
 /// </summary>
 /// <param name="RowIndex">Порядковый индекс ряда внутри уровня (0 — самый верхний ряд).</param>
 /// <param name="AnchorYMm">Координата Y (в миллиметрах) самого верхнего элемента ряда, задающая верхнюю границу полосы.</param>
-/// <param name="BandBottomYMm">Нижняя граница полосы ряда в миллиметрах (<c>AnchorYMm - rowToleranceMm</c>).</param>
+/// <param name="BandBottomYMm">Фактическая нижняя граница отсечения полосы ряда в миллиметрах (<c>max(lastElementY - rowToleranceMm, AnchorYMm - rowToleranceMm * 2)</c>), ниже которой следующий элемент открывает новый ряд.</param>
 /// <param name="Elements">Элементы ряда, уже отсортированные слева направо (по возрастанию X).</param>
 public sealed record SpatialRowCluster(
     int RowIndex,

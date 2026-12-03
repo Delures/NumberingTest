@@ -60,6 +60,8 @@ internal sealed class PluginHost : IDisposable
         // Application & Persistence
         services.AddSingleton<IAppLogger>(_ => new FileAppLogger());
         services.AddSingleton<ISettingsRepository>(sp => new JsonSettingsRepository(sp.GetRequiredService<IAppLogger>()));
+        services.AddSingleton<NumberingSettingsService>();
+        services.AddSingleton<ViewportPreviewApplicationService>();
         services.AddSingleton<NumberingApplicationService>();
 
         // Revit Infrastructure

@@ -248,4 +248,55 @@ public sealed class ViewportPreviewBuilderTests
         Assert.Equal(0, path.EndXMm);
         Assert.Equal(5000, path.EndYMm);
     }
+
+    [Fact]
+    public void Build_HybridExtendedRowSpanningOverTolerance_BandEnclosesAllRowElements()
+    {
+        var items = new[]
+        {
+            new PlannedElementNumber(
+                new ElementSnapshot(1, "E1", 10, "Эт1", 0, "", new Point3D(0, 10_000, 0), false),
+                "1",
+                PlannedElementStatus.WillUpdate,
+                false,
+                Array.Empty<long>()),
+            new PlannedElementNumber(
+                new ElementSnapshot(2, "E2", 10, "Эт1", 0, "", new Point3D(2000, 9700, 0), false),
+                "2",
+                PlannedElementStatus.WillUpdate,
+                false,
+                Array.Empty<long>()),
+            new PlannedElementNumber(
+                new ElementSnapshot(3, "E3", 10, "Эт1", 0, "", new Point3D(4000, 9350, 0), false),
+                "3",
+                PlannedElementStatus.WillUpdate,
+                false,
+                Array.Empty<long>())
+        };
+        var plan = new NumberingPlan(items, 3, 0, 0, 0);
+
+        var scene = _builder.Build(plan, rowToleranceMm: 500.0);
+
+        var layer = Assert.Single(scene.Layers);
+        Assert.Equal(1, layer.RowCount);
+
+        var bandAxis = Assert.Single(layer.Segments, s => s.Kind == PreviewLineKind.RowBandTop);
+        Assert.Equal(9675.0, bandAxis.StartYMm);
+
+        var boundaryYs = layer.Segments
+            .Where(s => s.Kind == PreviewLineKind.RowBandBottom)
+            .Select(s => s.StartYMm)
+            .Distinct()
+            .OrderBy(y => y)
+            .ToArray();
+        Assert.Equal(new[] { 9350.0, 10_000.0 }, boundaryYs);
+
+        var sides = layer.Segments.Where(s => s.Kind == PreviewLineKind.RowBandSide).ToArray();
+        Assert.Equal(2, sides.Length);
+        Assert.All(sides, s =>
+        {
+            Assert.Equal(10_000.0, s.StartYMm);
+            Assert.Equal(9350.0, s.EndYMm);
+        });
+    }
 }

@@ -1,0 +1,89 @@
+<UserControl x:Class="NumberingPlugin.UI.Views.Controls.FooterStatusBar"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:vm="clr-namespace:NumberingPlugin.UI.ViewModels"
+             mc:Ignorable="d"
+             d:DataContext="{d:DesignInstance Type=vm:MainViewModel, IsDesignTimeCreatable=False}">
+
+    <UserControl.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="/NumberingPlugin.UI;component/Resources/Theme.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+        </ResourceDictionary>
+    </UserControl.Resources>
+
+    <Border Style="{StaticResource CardBorder}" Padding="12,10">
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+
+            <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                <WrapPanel>
+                    <TextBlock Margin="0,0,14,0" FontSize="12" Foreground="{StaticResource TextDefaultBrush}">
+                        <Run Text="К записи: " />
+                        <Run Text="{Binding ToWriteCount, Mode=OneWay}" FontWeight="Bold" Foreground="{StaticResource SuccessForegroundBrush}" />
+                    </TextBlock>
+                    <TextBlock Margin="0,0,14,0" FontSize="12" Foreground="{StaticResource TextDefaultBrush}">
+                        <Run Text="Конфликты: " />
+                        <Run Text="{Binding ConflictCount, Mode=OneWay}" FontWeight="Bold" Foreground="{StaticResource DangerForegroundBrush}" />
+                    </TextBlock>
+                    <TextBlock Margin="0,0,14,0" FontSize="12" Foreground="{StaticResource TextDefaultBrush}">
+                        <Run Text="Пропущено: " />
+                        <Run Text="{Binding SkippedCount, Mode=OneWay}" FontWeight="Bold" Foreground="{StaticResource WarningForegroundBrush}" />
+                    </TextBlock>
+                    <TextBlock Margin="0,0,14,0" FontSize="12" Foreground="{StaticResource TextMutedBrush}">
+                        <Run Text="Без изменений: " />
+                        <Run Text="{Binding UnchangedCount, Mode=OneWay}" FontWeight="SemiBold" />
+                    </TextBlock>
+                    <TextBlock Text="{Binding ViewportPreview.Hint}"
+                               FontSize="12"
+                               Visibility="{Binding ViewportPreview.HasInfo, Converter={StaticResource BoolToVis}}">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="Foreground" Value="{StaticResource AccentSoftForegroundBrush}" />
+                                <Setter Property="FontWeight" Value="Medium" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding ViewportPreview.IsSimplified}" Value="True">
+                                        <Setter Property="Foreground" Value="{StaticResource WarningForegroundBrush}" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
+                </WrapPanel>
+                <TextBlock Text="{Binding StatusMessage}"
+                           Style="{StaticResource FieldCaptionText}"
+                           Margin="0,3,0,0"
+                           TextTrimming="CharacterEllipsis" />
+            </StackPanel>
+
+            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                <Button Content="{Binding ApplySummary.SummaryButtonText}"
+                        Command="{Binding ApplySummary.OpenSummaryCommand}"
+                        Visibility="{Binding ApplySummary.HasLastApplySummary, Converter={StaticResource BoolToVis}}"
+                        Margin="0,0,8,0">
+                    <Button.Style>
+                        <Style TargetType="Button" BasedOn="{StaticResource SecondaryButton}">
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding ApplySummary.HasLastApplyWarningsOrSkips}" Value="True">
+                                    <Setter Property="Background" Value="{StaticResource WarningBackgroundBrush}" />
+                                    <Setter Property="BorderBrush" Value="{StaticResource WarningBorderBrush}" />
+                                    <Setter Property="Foreground" Value="{StaticResource WarningDarkForegroundBrush}" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Button.Style>
+                </Button>
+
+                <Button Content="Применить"
+                        Command="{Binding ApplyCommand}"
+                        Style="{StaticResource PrimaryButton}" />
+            </StackPanel>
+        </Grid>
+    </Border>
+</UserControl>

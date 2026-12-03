@@ -25,63 +25,99 @@ internal sealed class RevitDocumentWriter
     }
 
     /// <summary>
-    /// Основной сценарий записи. Порядок:
-    /// 1. Страж-проверки до транзакции: нет/не поддерживается документ → отмена; активный документ
-    ///    сменился (Key ≠ ExpectedDocument) → отмена для защиты модели.
-    /// 2. Пре-фильтр элементов: удален, устарел/удален в центральной модели, занят другим пользователем,
-    ///    параметр отсутствует или только для чтения — все в <c>Skipped</c> с причиной; пригодные —
-    ///    пакетный CheckoutElements в worksharing-модели.
-    /// 3. Транзакция «Нумерация элементов» с RevitFailuresPreprocessor: повторная проверка занятости
-    ///    и доступности параметра; значение, равное текущему, не пишется (UnchangedCount);
-    ///    отказ Set() или исключение — в Skipped, остальные — в UpdatedCount.
-    /// 4. Перечитывание категории через Reader — UI сразу получает актуальные значения.
-    /// Предупреждения Revit подавляются препроцессором и возвращаются агрегированно в SuppressedWarnings.
+    /// Основной сценарий записи: проверка целевого документа, пре-фильтр с пакетным checkout в worksharing,
+    /// запись в единой транзакции с подавлением предупреждений и перечитывание категории.
     /// </summary>
     public ApplyWithReloadResult Apply(UIApplication uiApp, NumberingApplyRequest request)
     {
         var sw = Stopwatch.StartNew();
-        UIDocument? uiDoc = uiApp.ActiveUIDocument;
-        Document? doc = uiDoc?.Document;
-        DocumentStatus status = _reader.GetDocumentStatus(doc);
+        Document? doc = uiApp.ActiveUIDocument?.Document;
 
-        if (!status.HasActiveDocument || !status.IsSupported || doc is null || status.Document is null)
+        if (!TryValidateTargetDocument(doc, request.ExpectedDocument, sw, out var abortResult))
         {
-            sw.Stop();
-            return new ApplyWithReloadResult(
-                new ApplyResult(
-                    Succeeded: false,
-                    AbortReason: status.UnsupportedReason ?? "Нет активного документа Revit.",
-                    UpdatedCount: 0,
-                    UnchangedCount: 0,
-                    Skipped: Array.Empty<SkippedElementInfo>(),
-                    SuppressedWarnings: Array.Empty<string>(),
-                    ElapsedMs: sw.ElapsedMilliseconds),
-                null);
-        }
-
-        if (!string.Equals(status.Document.Key, request.ExpectedDocument.Key, StringComparison.Ordinal))
-        {
-            sw.Stop();
-            return new ApplyWithReloadResult(
-                new ApplyResult(
-                    Succeeded: false,
-                    AbortReason: $"Активный документ сменился на «{status.Document.Title}». Запись отменена для защиты модели.",
-                    UpdatedCount: 0,
-                    UnchangedCount: 0,
-                    Skipped: Array.Empty<SkippedElementInfo>(),
-                    SuppressedWarnings: Array.Empty<string>(),
-                    ElapsedMs: sw.ElapsedMilliseconds),
-                null);
+            return abortResult!;
         }
 
         RevitCategoryDefinition catDef = _categoryRegistry.GetDefinition(request.CategoryKey);
         var skipped = new List<SkippedElementInfo>();
-        var writableItems = new List<(ElementWriteItem Item, Element Element, Parameter Parameter)>(request.Items.Count);
-        var candidateCheckoutIds = new List<ElementId>(request.Items.Count);
+        List<WritableElement> writableItems = PrepareWritableItems(doc!, catDef, request.Items, skipped);
+        TransactionWriteSummary summary = ExecuteWriteTransaction(doc!, catDef, writableItems, skipped);
+        CategoryLoadResult reloaded = _reader.ReadCategory(uiApp, request.CategoryKey);
 
-        for (int i = 0; i < request.Items.Count; i++)
+        sw.Stop();
+        var applyResult = new ApplyResult(
+            Succeeded: true,
+            AbortReason: null,
+            UpdatedCount: summary.UpdatedCount,
+            UnchangedCount: summary.UnchangedCount,
+            Skipped: skipped,
+            SuppressedWarnings: summary.SuppressedWarnings,
+            ElapsedMs: sw.ElapsedMilliseconds);
+
+        return new ApplyWithReloadResult(applyResult, reloaded);
+    }
+
+    /// <summary>Проверяет наличие, пригодность и неизменность активного документа относительно ожидаемого.</summary>
+    private bool TryValidateTargetDocument(
+        Document? doc,
+        DocumentIdentity expectedDocument,
+        Stopwatch sw,
+        out ApplyWithReloadResult? abortResult)
+    {
+        DocumentStatus status = _reader.GetDocumentStatus(doc);
+
+        if (!status.HasActiveDocument || !status.IsSupported || doc is null || status.Document is null)
         {
-            ElementWriteItem item = request.Items[i];
+            abortResult = CreateAbortedResult(
+                status.UnsupportedReason ?? "Нет активного документа Revit.",
+                sw);
+            return false;
+        }
+
+        if (!string.Equals(status.Document.Key, expectedDocument.Key, StringComparison.Ordinal))
+        {
+            abortResult = CreateAbortedResult(
+                $"Активный документ сменился на «{status.Document.Title}». Запись отменена для защиты модели.",
+                sw);
+            return false;
+        }
+
+        abortResult = null;
+        return true;
+    }
+
+    /// <summary>Создает неуспешный результат записи с указанной причиной прерывания.</summary>
+    private static ApplyWithReloadResult CreateAbortedResult(string abortReason, Stopwatch sw)
+    {
+        sw.Stop();
+        return new ApplyWithReloadResult(
+            new ApplyResult(
+                Succeeded: false,
+                AbortReason: abortReason,
+                UpdatedCount: 0,
+                UnchangedCount: 0,
+                Skipped: Array.Empty<SkippedElementInfo>(),
+                SuppressedWarnings: Array.Empty<string>(),
+                ElapsedMs: sw.ElapsedMilliseconds),
+            null);
+    }
+
+    /// <summary>
+    /// Фильтрует элементы до старта транзакции (удаление, worksharing, наличие и доступность параметра)
+    /// и выполняет пакетный <c>CheckoutElements</c> в worksharing-моделях.
+    /// </summary>
+    private static List<WritableElement> PrepareWritableItems(
+        Document doc,
+        RevitCategoryDefinition catDef,
+        IReadOnlyList<ElementWriteItem> items,
+        List<SkippedElementInfo> skipped)
+    {
+        var writableItems = new List<WritableElement>(items.Count);
+        var candidateCheckoutIds = new List<ElementId>(items.Count);
+
+        for (int i = 0; i < items.Count; i++)
+        {
+            ElementWriteItem item = items[i];
             ElementId elemId = item.ElementId.ToElementId();
             Element? elem = doc.GetElement(elemId);
 
@@ -93,24 +129,8 @@ internal sealed class RevitDocumentWriter
 
             if (doc.IsWorkshared)
             {
-                ModelUpdatesStatus updateStatus = WorksharingUtils.GetModelUpdatesStatus(doc, elemId);
-                if (updateStatus is ModelUpdatesStatus.UpdatedInCentral or ModelUpdatesStatus.DeletedInCentral)
+                if (!TryValidateWorksharingPreWrite(doc, elemId, item, skipped))
                 {
-                    skipped.Add(new SkippedElementInfo(
-                        item.ElementId,
-                        item.ElementName,
-                        "Элемент устарел или удален в центральной модели (требуется синхронизация)"));
-                    continue;
-                }
-
-                CheckoutStatus checkoutStatus = WorksharingUtils.GetCheckoutStatus(doc, elemId);
-                if (checkoutStatus == CheckoutStatus.OwnedByOtherUser)
-                {
-                    string owner = GetOwnerName(doc, elemId);
-                    skipped.Add(new SkippedElementInfo(
-                        item.ElementId,
-                        item.ElementName,
-                        $"Занят другим пользователем: {owner}"));
                     continue;
                 }
 
@@ -136,21 +156,68 @@ internal sealed class RevitDocumentWriter
                 continue;
             }
 
-            writableItems.Add((item, elem, param));
+            writableItems.Add(new WritableElement(item, elem, param));
         }
 
-        if (doc.IsWorkshared && candidateCheckoutIds.Count > 0)
+        TryBatchCheckout(doc, candidateCheckoutIds);
+        return writableItems;
+    }
+
+    /// <summary>Проверяет актуальность и незанятость элемента в worksharing-модели до захвата.</summary>
+    private static bool TryValidateWorksharingPreWrite(
+        Document doc,
+        ElementId elemId,
+        ElementWriteItem item,
+        List<SkippedElementInfo> skipped)
+    {
+        ModelUpdatesStatus updateStatus = WorksharingUtils.GetModelUpdatesStatus(doc, elemId);
+        if (updateStatus is ModelUpdatesStatus.UpdatedInCentral or ModelUpdatesStatus.DeletedInCentral)
         {
-            try
-            {
-                WorksharingUtils.CheckoutElements(doc, candidateCheckoutIds);
-            }
-            catch
-            {
-                // Если пакетный захват частично не удался, отфильтруем недоступные элементы ниже.
-            }
+            skipped.Add(new SkippedElementInfo(
+                item.ElementId,
+                item.ElementName,
+                "Элемент устарел или удален в центральной модели (требуется синхронизация)"));
+            return false;
         }
 
+        if (WorksharingUtils.GetCheckoutStatus(doc, elemId) == CheckoutStatus.OwnedByOtherUser)
+        {
+            string owner = GetOwnerName(doc, elemId);
+            skipped.Add(new SkippedElementInfo(
+                item.ElementId,
+                item.ElementName,
+                $"Занят другим пользователем: {owner}"));
+            return false;
+        }
+
+        return true;
+    }
+
+    /// <summary>Выполняет пакетный захват элементов в worksharing-модели (частичные ошибки фильтруются перед записью).</summary>
+    private static void TryBatchCheckout(Document doc, List<ElementId> candidateCheckoutIds)
+    {
+        if (!doc.IsWorkshared || candidateCheckoutIds.Count == 0)
+        {
+            return;
+        }
+
+        try
+        {
+            WorksharingUtils.CheckoutElements(doc, candidateCheckoutIds);
+        }
+        catch
+        {
+            // Если пакетный захват частично не удался, отфильтруем недоступные элементы перед записью.
+        }
+    }
+
+    /// <summary>Записывает подготовленные элементы в одной транзакции Revit с подавлением предупреждений.</summary>
+    private static TransactionWriteSummary ExecuteWriteTransaction(
+        Document doc,
+        RevitCategoryDefinition catDef,
+        List<WritableElement> writableItems,
+        List<SkippedElementInfo> skipped)
+    {
         int updatedCount = 0;
         int unchangedCount = 0;
         var preprocessor = new RevitFailuresPreprocessor();
@@ -166,74 +233,79 @@ internal sealed class RevitDocumentWriter
 
             for (int i = 0; i < writableItems.Count; i++)
             {
-                var (item, elem, param) = writableItems[i];
-
-                if (doc.IsWorkshared && WorksharingUtils.GetCheckoutStatus(doc, elem.Id) == CheckoutStatus.OwnedByOtherUser)
-                {
-                    string owner = GetOwnerName(doc, elem.Id);
-                    skipped.Add(new SkippedElementInfo(
-                        item.ElementId,
-                        item.ElementName,
-                        $"Не удалось занять элемент (владелец: {owner})"));
-                    continue;
-                }
-
-                if (param.IsReadOnly)
-                {
-                    skipped.Add(new SkippedElementInfo(
-                        item.ElementId,
-                        item.ElementName,
-                        $"Параметр '{catDef.TargetParameterDisplayName}' стал недоступен для записи"));
-                    continue;
-                }
-
-                string existing = param.AsString() ?? string.Empty;
-                if (string.Equals(existing, item.NewValue, StringComparison.Ordinal))
-                {
-                    unchangedCount++;
-                    continue;
-                }
-
-                try
-                {
-                    bool setOk = param.Set(item.NewValue);
-                    if (setOk)
-                    {
-                        updatedCount++;
-                    }
-                    else
-                    {
-                        skipped.Add(new SkippedElementInfo(
-                            item.ElementId,
-                            item.ElementName,
-                            "Revit отклонил запись значения параметра"));
-                    }
-                }
-                catch (Exception ex)
-                {
-                    skipped.Add(new SkippedElementInfo(
-                        item.ElementId,
-                        item.ElementName,
-                        $"Ошибка записи (возможно, ограничение группы или блокировка): {ex.Message}"));
-                }
+                TryWriteElementParameter(
+                    doc,
+                    catDef,
+                    writableItems[i],
+                    skipped,
+                    ref updatedCount,
+                    ref unchangedCount);
             }
 
             tx.Commit();
         }
 
-        CategoryLoadResult reloaded = _reader.ReadCategory(uiApp, request.CategoryKey);
-        sw.Stop();
+        return new TransactionWriteSummary(updatedCount, unchangedCount, preprocessor.GetAggregatedWarnings());
+    }
 
-        var applyResult = new ApplyResult(
-            Succeeded: true,
-            AbortReason: null,
-            UpdatedCount: updatedCount,
-            UnchangedCount: unchangedCount,
-            Skipped: skipped,
-            SuppressedWarnings: preprocessor.GetAggregatedWarnings(),
-            ElapsedMs: sw.ElapsedMilliseconds);
+    /// <summary>Повторно проверяет доступность элемента и записывает новое значение целевого параметра.</summary>
+    private static void TryWriteElementParameter(
+        Document doc,
+        RevitCategoryDefinition catDef,
+        WritableElement candidate,
+        List<SkippedElementInfo> skipped,
+        ref int updatedCount,
+        ref int unchangedCount)
+    {
+        var (item, elem, param) = candidate;
 
-        return new ApplyWithReloadResult(applyResult, reloaded);
+        if (doc.IsWorkshared && WorksharingUtils.GetCheckoutStatus(doc, elem.Id) == CheckoutStatus.OwnedByOtherUser)
+        {
+            string owner = GetOwnerName(doc, elem.Id);
+            skipped.Add(new SkippedElementInfo(
+                item.ElementId,
+                item.ElementName,
+                $"Не удалось занять элемент (владелец: {owner})"));
+            return;
+        }
+
+        if (param.IsReadOnly)
+        {
+            skipped.Add(new SkippedElementInfo(
+                item.ElementId,
+                item.ElementName,
+                $"Параметр '{catDef.TargetParameterDisplayName}' стал недоступен для записи"));
+            return;
+        }
+
+        string existing = param.AsString() ?? string.Empty;
+        if (string.Equals(existing, item.NewValue, StringComparison.Ordinal))
+        {
+            unchangedCount++;
+            return;
+        }
+
+        try
+        {
+            if (param.Set(item.NewValue))
+            {
+                updatedCount++;
+            }
+            else
+            {
+                skipped.Add(new SkippedElementInfo(
+                    item.ElementId,
+                    item.ElementName,
+                    "Revit отклонил запись значения параметра"));
+            }
+        }
+        catch (Exception ex)
+        {
+            skipped.Add(new SkippedElementInfo(
+                item.ElementId,
+                item.ElementName,
+                $"Ошибка записи (возможно, ограничение группы или блокировка): {ex.Message}"));
+        }
     }
 
     /// <summary>Имя владельца элемента в worksharing-модели для сообщения о пропуске; при сбое запроса — общая формулировка.</summary>
@@ -249,4 +321,13 @@ internal sealed class RevitDocumentWriter
             return "другой пользователь";
         }
     }
+
+    /// <summary>Подготовленный к записи элемент и ссылка на его целевой параметр.</summary>
+    private readonly record struct WritableElement(ElementWriteItem Item, Element Element, Parameter Parameter);
+
+    /// <summary>Итоговые счетчики и подавленные предупреждения выполненной транзакции записи.</summary>
+    private readonly record struct TransactionWriteSummary(
+        int UpdatedCount,
+        int UnchangedCount,
+        IReadOnlyList<string> SuppressedWarnings);
 }

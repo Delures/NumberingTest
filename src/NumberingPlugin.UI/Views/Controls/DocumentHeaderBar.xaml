@@ -1,0 +1,78 @@
+<UserControl x:Class="NumberingPlugin.UI.Views.Controls.DocumentHeaderBar"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:vm="clr-namespace:NumberingPlugin.UI.ViewModels"
+             mc:Ignorable="d"
+             d:DataContext="{d:DesignInstance Type=vm:MainViewModel, IsDesignTimeCreatable=False}">
+
+    <UserControl.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="/NumberingPlugin.UI;component/Resources/Theme.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+        </ResourceDictionary>
+    </UserControl.Resources>
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <Border Grid.Row="0" Style="{StaticResource CardBorder}">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                    <TextBlock Text="Активный документ Revit" Style="{StaticResource FieldCaptionText}" />
+                    <TextBlock Text="{Binding Document.Title}"
+                               FontSize="15"
+                               FontWeight="SemiBold"
+                               Foreground="{StaticResource TextPrimaryBrush}"
+                               TextTrimming="CharacterEllipsis" />
+                </StackPanel>
+
+                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,10,0">
+                    <TextBlock Text="Категория:" VerticalAlignment="Center" Margin="0,0,8,0" Foreground="{StaticResource TextSecondaryBrush}" />
+                    <ComboBox Width="170"
+                              ItemsSource="{Binding Settings.Categories}"
+                              SelectedItem="{Binding Settings.SelectedCategory}"
+                              DisplayMemberPath="DisplayName"
+                              Padding="8,5" />
+                </StackPanel>
+
+                <ToggleButton Grid.Column="2"
+                              Content="Сетка на виде"
+                              IsChecked="{Binding ViewportPreview.IsEnabled}"
+                              IsEnabled="{Binding Document.HasValidDocument}"
+                              Style="{StaticResource PreviewToggleButton}"
+                              Margin="0,0,8,0"
+                              VerticalAlignment="Center"
+                              ToolTip="Показать на плане или в 3D, в каком порядке пронумеруются элементы.&#x0a;Синие полосы — ряды нумерации, оранжевые стрелки — порядок обхода.&#x0a;Зелёный маркер — первый элемент на этаже, красный — конфликт, жёлтый — нельзя изменить." />
+
+                <Button Grid.Column="3"
+                        Content="Обновить"
+                        Command="{Binding RefreshCommand}"
+                        Style="{StaticResource SecondaryButton}"
+                        VerticalAlignment="Center" />
+            </Grid>
+        </Border>
+
+        <Border Grid.Row="1"
+                Style="{StaticResource WarningBannerBorder}"
+                Margin="0,10,0,0"
+                Visibility="{Binding Document.HasWarning, Converter={StaticResource BoolToVis}}">
+            <TextBlock Text="{Binding Document.Warning}"
+                       Foreground="{StaticResource DangerDarkForegroundBrush}"
+                       FontWeight="Medium"
+                       TextWrapping="Wrap" />
+        </Border>
+    </Grid>
+</UserControl>

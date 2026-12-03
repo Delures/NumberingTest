@@ -1,4 +1,3 @@
-using NumberingPlugin.Application.Models;
 using NumberingPlugin.Application.Services;
 using NumberingPlugin.Domain.Models;
 using NumberingPlugin.Domain.Services;
@@ -23,21 +22,26 @@ public sealed class MainViewModelTests
             new(10, "Офис", 10, "Эт1", 0, "", new Point3D(0, 0, 0), false)
         };
 
+        var categoryRegistry = new FakeCategoryRegistry();
         var settingsRepo = new InMemorySettingsRepository();
         var eventsSource = new FakeDocumentEventsSource();
         var previewService = new FakeViewportPreviewService();
+        var logger = new FakeAppLogger();
+        var templateParser = new NumberingTemplateParser();
         var sorter = new RowClusterSpatialSorter();
+
         var appService = new NumberingApplicationService(
-            new FakeCategoryRegistry(),
             gateway,
-            settingsRepo,
-            new NumberingTemplateParser(),
+            templateParser,
             new NumberingPlanner(sorter),
+            logger);
+        var settingsService = new NumberingSettingsService(categoryRegistry, settingsRepo, templateParser);
+        var previewAppService = new ViewportPreviewApplicationService(
             new ViewportPreviewBuilder(sorter),
             previewService,
-            new FakeAppLogger());
+            logger);
 
-        var vm = new MainViewModel(appService, eventsSource, debounceMs: 0);
+        var vm = new MainViewModel(appService, settingsService, previewAppService, eventsSource, debounceMs: 0);
         return (vm, gateway, eventsSource, settingsRepo, previewService);
     }
 
@@ -48,9 +52,9 @@ public sealed class MainViewModelTests
 
         await vm.InitializeAsync();
 
-        Assert.True(vm.HasValidDocument);
+        Assert.True(vm.Document.HasValidDocument);
         Assert.Equal(3, vm.Rows.Count);
-        Assert.False(vm.HasTemplateErrors);
+        Assert.False(vm.Settings.HasTemplateErrors);
         Assert.True(vm.ApplyCommand.CanExecute(null));
     }
 
@@ -60,10 +64,10 @@ public sealed class MainViewModelTests
         var (vm, _, _, _, _) = CreateSut();
         await vm.InitializeAsync();
 
-        vm.TemplateText = "Д-{НеизвестныйТокен}";
+        vm.Settings.TemplateText = "Д-{НеизвестныйТокен}";
 
-        Assert.True(vm.HasTemplateErrors);
-        Assert.NotEmpty(vm.TemplateErrorText);
+        Assert.True(vm.Settings.HasTemplateErrors);
+        Assert.NotEmpty(vm.Settings.TemplateErrorText);
         Assert.False(vm.ApplyCommand.CanExecute(null));
     }
 
@@ -80,11 +84,11 @@ public sealed class MainViewModelTests
         Assert.Single(vm.Rows);
         Assert.Equal(1L, vm.Rows[0].ElementId);
 
-        vm.ToggleShowAllCommand.Execute(null);
+        vm.Settings.ToggleShowAllCommand.Execute(null);
         await Task.Delay(40);
 
         Assert.False(vm.IsSelectionScopeActive);
-        Assert.True(vm.ShowAllOverride);
+        Assert.True(vm.Settings.ShowAllOverride);
         Assert.Equal(3, vm.Rows.Count);
     }
 
@@ -97,7 +101,7 @@ public sealed class MainViewModelTests
         eventsSource.RaiseDocumentClosing(gateway.Status.Document!);
         await Task.Delay(30);
 
-        Assert.False(vm.HasValidDocument);
+        Assert.False(vm.Document.HasValidDocument);
         Assert.Empty(vm.Rows);
         Assert.False(vm.ApplyCommand.CanExecute(null));
     }
@@ -116,14 +120,14 @@ public sealed class MainViewModelTests
         await vm.ApplyCommand.ExecuteAsync(null);
 
         Assert.Null(autoOpened);
-        Assert.True(vm.HasLastApplySummary);
-        Assert.False(vm.HasLastApplyWarningsOrSkips);
-        Assert.Equal("Сводка", vm.SummaryButtonText);
+        Assert.True(vm.ApplySummary.HasLastApplySummary);
+        Assert.False(vm.ApplySummary.HasLastApplyWarningsOrSkips);
+        Assert.Equal("Сводка", vm.ApplySummary.SummaryButtonText);
         Assert.NotNull(gateway.LastApplyRequest);
         Assert.All(vm.Rows, r => Assert.Equal(r.NewValue, r.CurrentValue));
 
-        Assert.True(vm.OpenSummaryCommand.CanExecute(null));
-        vm.OpenSummaryCommand.Execute(null);
+        Assert.True(vm.ApplySummary.OpenSummaryCommand.CanExecute(null));
+        vm.ApplySummary.OpenSummaryCommand.Execute(null);
         Assert.NotNull(manualOpened);
         Assert.Equal(2, manualOpened!.UpdatedCount);
     }
@@ -141,9 +145,9 @@ public sealed class MainViewModelTests
         await vm.ApplyCommand.ExecuteAsync(null);
 
         Assert.Null(autoOpened);
-        Assert.True(vm.HasLastApplySummary);
-        Assert.True(vm.HasLastApplyWarningsOrSkips);
-        Assert.Equal("Сводка (предупр.: 1)", vm.SummaryButtonText);
+        Assert.True(vm.ApplySummary.HasLastApplySummary);
+        Assert.True(vm.ApplySummary.HasLastApplyWarningsOrSkips);
+        Assert.Equal("Сводка (предупр.: 1)", vm.ApplySummary.SummaryButtonText);
     }
 
     [Fact]
@@ -160,8 +164,8 @@ public sealed class MainViewModelTests
 
         Assert.NotNull(autoOpened);
         Assert.Single(autoOpened!.Skipped);
-        Assert.True(vm.HasLastApplyWarningsOrSkips);
-        Assert.Equal("Сводка (пропущ.: 1)", vm.SummaryButtonText);
+        Assert.True(vm.ApplySummary.HasLastApplyWarningsOrSkips);
+        Assert.Equal("Сводка (пропущ.: 1)", vm.ApplySummary.SummaryButtonText);
     }
 
     [Fact]
@@ -170,22 +174,22 @@ public sealed class MainViewModelTests
         var (vm, _, _, _, preview) = CreateSut();
         await vm.InitializeAsync();
 
-        vm.IsViewportPreviewEnabled = true;
+        vm.ViewportPreview.IsEnabled = true;
         await Task.Delay(50);
 
-        Assert.True(vm.HasViewportPreviewInfo);
+        Assert.True(vm.ViewportPreview.HasInfo);
         Assert.NotNull(preview.LastScene);
         Assert.True(preview.UpdateCalls >= 1);
 
         int prevUpdates = preview.UpdateCalls;
-        vm.RowToleranceText = "200";
+        vm.Settings.RowToleranceText = "200";
         await Task.Delay(50);
         Assert.True(preview.UpdateCalls > prevUpdates);
 
-        vm.IsViewportPreviewEnabled = false;
+        vm.ViewportPreview.IsEnabled = false;
         await Task.Delay(30);
 
-        Assert.False(vm.HasViewportPreviewInfo);
+        Assert.False(vm.ViewportPreview.HasInfo);
         Assert.Null(preview.LastScene);
         Assert.True(preview.ClearCalls >= 1);
     }
@@ -196,7 +200,7 @@ public sealed class MainViewModelTests
         var (vm, gateway, eventsSource, _, preview) = CreateSut();
         await vm.InitializeAsync();
 
-        vm.IsViewportPreviewEnabled = true;
+        vm.ViewportPreview.IsEnabled = true;
         await Task.Delay(50);
         Assert.NotNull(preview.LastScene);
 
@@ -205,7 +209,7 @@ public sealed class MainViewModelTests
         Assert.True(preview.ClearCalls > clearsBeforeHide);
 
         vm.OnWindowShown();
-        vm.RowToleranceText = "300";
+        vm.Settings.RowToleranceText = "300";
         await Task.Delay(50);
         Assert.NotNull(preview.LastScene);
 
@@ -213,6 +217,6 @@ public sealed class MainViewModelTests
         eventsSource.RaiseDocumentClosing(gateway.Status.Document!);
         await Task.Delay(40);
         Assert.True(preview.ClearCalls > clearsBeforeClose);
-        Assert.False(vm.HasViewportPreviewInfo);
+        Assert.False(vm.ViewportPreview.HasInfo);
     }
 }
