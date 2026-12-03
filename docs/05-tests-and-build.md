@@ -99,9 +99,10 @@ portable PDB. Для `net48` подключается `Microsoft.NETFramework.Re
 
 ### 2.3. Сборка и установка
 
-Одним кликом: `install.cmd <Version>` (обёртка с `-ExecutionPolicy Bypass`, без прав администратора)
-или напрямую `.\scripts\install-addin.ps1 -RevitVersion <Version>`. Флаги: `-SkipBuild` (без
-пересборки), `-Uninstall` (удалить), `-Force` (игнорировать проверку «Revit запущен»), `All` (все версии).
+Одним кликом: `install.cmd` (обёртка с `-ExecutionPolicy Bypass`, без прав администратора) —
+**без аргументов ставит все версии 2021–2025**, `install.cmd 2021` — только одну. Или напрямую
+`.\scripts\install-addin.ps1 [-RevitVersion <Version>]`. Флаги: `-SkipBuild` (без пересборки),
+`-Uninstall` (удалить), `-Force` (игнорировать проверку «Revit запущен»).
 
 Скрипт:
 

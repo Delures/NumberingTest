@@ -30,23 +30,22 @@
 
 **Способ 1 — одним кликом (`install.cmd`):**
 ```cmd
-install.cmd                 :: собрать и установить под Revit 2024
-install.cmd 2021            :: под Revit 2021
-install.cmd All             :: сразу под Revit 2021–2025
-install.cmd 2024 -SkipBuild :: переустановить без пересборки
+install.cmd                 :: собрать и установить сразу под Revit 2021–2025
+install.cmd 2021            :: только под Revit 2021
+install.cmd -SkipBuild      :: переустановить все версии без пересборки
+install.cmd -Uninstall      :: удалить плагин для всех версий
 install.cmd 2024 -Uninstall :: удалить плагин для Revit 2024
-install.cmd 2024 -Force     :: игнорировать проверку «Revit запущен»
+install.cmd -Force          :: игнорировать проверку «Revit запущен»
 ```
-`install.cmd` — обёртка над PowerShell-скриптом ниже, запускается двойным кликом без прав администратора и не зависит от политики выполнения (`-ExecutionPolicy Bypass`).
+`install.cmd` — обёртка над PowerShell-скриптом ниже, запускается двойным кликом без прав администратора и не зависит от политики выполнения (`-ExecutionPolicy Bypass`). **Без аргументов устанавливает все поддерживаемые версии**; чтобы поставить одну — передайте её номер.
 
 **Способ 2 — PowerShell-скрипт:**
 ```powershell
-.\scripts\install-addin.ps1 -RevitVersion 2024
-# или для Revit 2021 / 2023 / 2025 / всех сразу:
-.\scripts\install-addin.ps1 -RevitVersion 2021
-.\scripts\install-addin.ps1 -RevitVersion All
+.\scripts\install-addin.ps1                    # все версии 2021–2025
+.\scripts\install-addin.ps1 -RevitVersion 2021  # только 2021
+.\scripts\install-addin.ps1 -RevitVersion 2024 -SkipBuild
 ```
-Скрипт соберет решение под выбранную версию (если не задан `-SkipBuild`), очистит старый каталог плагина (идемпотентная установка — устаревшие DLL не накапливаются), скопирует содержимое `bin\R<Version>\` в `%AppData%\Autodesk\Revit\Addins\<Version>\NumberingPlugin\` и положит манифест `NumberingPlugin.addin` в `%AppData%\Autodesk\Revit\Addins\<Version>\`. Перед установкой проверяется, что Revit не запущен (иначе DLL заблокированы); снять проверку можно флагом `-Force`. Флаг `-Uninstall` удаляет манифест и каталог плагина.
+Скрипт собирает решение под выбранную версию (или под все, если версия не указана; сборка пропускается при `-SkipBuild`), очищает старый каталог плагина (идемпотентная установка — устаревшие DLL не накапливаются), копирует содержимое `bin\R<Version>\` в `%AppData%\Autodesk\Revit\Addins\<Version>\NumberingPlugin\` и кладёт манифест `NumberingPlugin.addin` в `%AppData%\Autodesk\Revit\Addins\<Version>\`. Перед установкой проверяется, что Revit не запущен (иначе DLL заблокированы); снять проверку можно флагом `-Force`. Флаг `-Uninstall` удаляет манифест и каталог плагина (для всех версий, если версия не указана).
 
 **Ручной способ:**
 1. Соберите решение для нужной версии (например, `dotnet build NumberingPlugin.sln -c R2024`).

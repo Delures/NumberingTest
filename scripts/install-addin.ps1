@@ -1,6 +1,5 @@
 param(
-    [ValidateSet("2021", "2022", "2023", "2024", "2025", "All")]
-    [string]$RevitVersion = "2024",
+    [string]$RevitVersion,
 
     [switch]$SkipBuild,
     [switch]$Uninstall,
@@ -16,10 +15,20 @@ if (-not (Test-Path $addinManifestSrc)) {
     throw "Addin manifest not found: $addinManifestSrc"
 }
 
-$versions = if ($RevitVersion -eq "All") {
-    @("2021", "2022", "2023", "2024", "2025")
-} else {
-    @($RevitVersion)
+$knownVersions = @("2021", "2022", "2023", "2024", "2025")
+
+# No version specified -> install/uninstall for every supported Revit version.
+if ([string]::IsNullOrWhiteSpace($RevitVersion)) {
+    $versions = $knownVersions
+}
+else {
+    $normalized = $RevitVersion.Trim()
+    if ($knownVersions -notcontains $normalized) {
+        $allowed = $knownVersions -join ", "
+        throw "Unknown Revit version '$RevitVersion'. Expected one of: $allowed (or omit the version for all)."
+    }
+
+    $versions = @($normalized)
 }
 
 # Revit locks plugin DLLs while it runs, so a live install would fail halfway.
