@@ -26,13 +26,27 @@
 
 ### Установка в Revit
 
-**Быстрый способ (PowerShell-скрипт):**
+Установка — это копирование DLL плагина в каталог `%AppData%\Autodesk\Revit\Addins\<Version>\NumberingPlugin\` и манифеста `NumberingPlugin.addin` в `%AppData%\Autodesk\Revit\Addins\<Version>\`. Реестр не трогается, права администратора не нужны: Revit сам обнаруживает `.addin`-файлы в этом каталоге.
+
+**Способ 1 — одним кликом (`install.cmd`):**
+```cmd
+install.cmd                 :: собрать и установить под Revit 2024
+install.cmd 2021            :: под Revit 2021
+install.cmd All             :: сразу под Revit 2021–2025
+install.cmd 2024 -SkipBuild :: переустановить без пересборки
+install.cmd 2024 -Uninstall :: удалить плагин для Revit 2024
+install.cmd 2024 -Force     :: игнорировать проверку «Revit запущен»
+```
+`install.cmd` — обёртка над PowerShell-скриптом ниже, запускается двойным кликом без прав администратора и не зависит от политики выполнения (`-ExecutionPolicy Bypass`).
+
+**Способ 2 — PowerShell-скрипт:**
 ```powershell
 .\scripts\install-addin.ps1 -RevitVersion 2024
-# или для Revit 2021 / 2023 / 2025:
+# или для Revit 2021 / 2023 / 2025 / всех сразу:
 .\scripts\install-addin.ps1 -RevitVersion 2021
+.\scripts\install-addin.ps1 -RevitVersion All
 ```
-Скрипт соберет решение под выбранную версию, скопирует содержимое `bin\R<Version>\` в `%AppData%\Autodesk\Revit\Addins\<Version>\NumberingPlugin\` и положит манифест `NumberingPlugin.addin` в `%AppData%\Autodesk\Revit\Addins\<Version>\`.
+Скрипт соберет решение под выбранную версию (если не задан `-SkipBuild`), очистит старый каталог плагина (идемпотентная установка — устаревшие DLL не накапливаются), скопирует содержимое `bin\R<Version>\` в `%AppData%\Autodesk\Revit\Addins\<Version>\NumberingPlugin\` и положит манифест `NumberingPlugin.addin` в `%AppData%\Autodesk\Revit\Addins\<Version>\`. Перед установкой проверяется, что Revit не запущен (иначе DLL заблокированы); снять проверку можно флагом `-Force`. Флаг `-Uninstall` удаляет манифест и каталог плагина.
 
 **Ручной способ:**
 1. Соберите решение для нужной версии (например, `dotnet build NumberingPlugin.sln -c R2024`).
