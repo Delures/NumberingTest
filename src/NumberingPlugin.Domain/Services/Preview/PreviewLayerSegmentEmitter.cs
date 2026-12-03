@@ -23,7 +23,7 @@ internal static class PreviewLayerSegmentEmitter
         else
         {
             bool dashedDetail = detailLevel is PreviewDetailLevel.FullWithLabels or PreviewDetailLevel.FullNoLabels;
-            EmitBands(level, dashedDetail, segments);
+            EmitBands(level, segments);
 
             if (dashedDetail)
             {
@@ -66,7 +66,7 @@ internal static class PreviewLayerSegmentEmitter
             segments);
     }
 
-    /// <summary>Выводит только осевые линии первых рядов до исчерпания остатка бюджета.</summary>
+    /// <summary>Выводит только верхние границы первых рядов до исчерпания остатка бюджета.</summary>
     private static void EmitTruncatedBands(
         PreparedPreviewLevel level,
         int remainingBudget,
@@ -78,89 +78,42 @@ internal static class PreviewLayerSegmentEmitter
             var band = level.Bands[r];
             segments.Add(new PreviewSegment2D(
                 level.Bounds.BandLeftX,
-                band.CenterYMm,
+                band.TopYMm,
                 level.Bounds.BandRightX,
-                band.CenterYMm,
-                PreviewLineKind.RowBandTop));
+                band.TopYMm,
+                PreviewLineKind.RowBandBottom));
         }
     }
 
     /// <summary>
-    /// Добавляет ячейки сетки: осевую линию по центру ряда и верхнюю/нижнюю границы ряда
-    /// (пунктирные в детальных режимах) с боковыми ограничителями.
+    /// Добавляет линии регулярной сетки: верхнюю/нижнюю границы каждого ряда и боковые
+    /// ограничители. Осевые линии по центру рядов сознательно не рисуются — сетка должна
+    /// читаться как обычные прямоугольные ячейки без лишних «сплошных» линий между рядами.
+    /// Все линии ячеек рисуются сплошными и единым цветом (см. `PreviewColorPalette`).
     /// </summary>
     private static void EmitBands(
         PreparedPreviewLevel level,
-        bool dashedBoundaries,
         List<PreviewSegment2D> segments)
     {
         double bandLeftX = level.Bounds.BandLeftX;
         double bandRightX = level.Bounds.BandRightX;
-        double bandWidth = bandRightX - bandLeftX;
-        double dashLen = 0.0;
-        double step = 0.0;
-
-        if (dashedBoundaries)
-        {
-            PreviewGeometryPrimitives.ComputeDashPattern(
-                bandWidth,
-                bandWidth / 28.0,
-                250.0,
-                900.0,
-                PreviewLevelLayoutCalculator.MaxBandDashes,
-                out dashLen,
-                out step);
-        }
 
         for (int r = 0; r < level.Bands.Length; r++)
         {
             var band = level.Bands[r];
+
             segments.Add(new PreviewSegment2D(
                 bandLeftX,
-                band.CenterYMm,
+                band.TopYMm,
                 bandRightX,
-                band.CenterYMm,
-                PreviewLineKind.RowBandTop));
-
-            if (dashedBoundaries)
-            {
-                PreviewGeometryPrimitives.EmitDashedLine(
-                    bandLeftX,
-                    band.TopYMm,
-                    bandRightX,
-                    band.TopYMm,
-                    dashLen,
-                    step,
-                    PreviewLevelLayoutCalculator.MaxBandDashes,
-                    PreviewLineKind.RowBandBottom,
-                    segments);
-                PreviewGeometryPrimitives.EmitDashedLine(
-                    bandLeftX,
-                    band.BottomYMm,
-                    bandRightX,
-                    band.BottomYMm,
-                    dashLen,
-                    step,
-                    PreviewLevelLayoutCalculator.MaxBandDashes,
-                    PreviewLineKind.RowBandBottom,
-                    segments);
-            }
-            else
-            {
-                segments.Add(new PreviewSegment2D(
-                    bandLeftX,
-                    band.TopYMm,
-                    bandRightX,
-                    band.TopYMm,
-                    PreviewLineKind.RowBandBottom));
-                segments.Add(new PreviewSegment2D(
-                    bandLeftX,
-                    band.BottomYMm,
-                    bandRightX,
-                    band.BottomYMm,
-                    PreviewLineKind.RowBandBottom));
-            }
-
+                band.TopYMm,
+                PreviewLineKind.RowBandBottom));
+            segments.Add(new PreviewSegment2D(
+                bandLeftX,
+                band.BottomYMm,
+                bandRightX,
+                band.BottomYMm,
+                PreviewLineKind.RowBandBottom));
             segments.Add(new PreviewSegment2D(
                 bandLeftX,
                 band.TopYMm,

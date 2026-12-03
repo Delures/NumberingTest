@@ -10,9 +10,15 @@ internal static class PreviewColorPalette
     public static ColorWithTransparency[] Create()
     {
         var palette = new ColorWithTransparency[12];
-        palette[(int)PreviewLineKind.RowBandTop] = new ColorWithTransparency(37, 99, 235, 0);
-        palette[(int)PreviewLineKind.RowBandBottom] = new ColorWithTransparency(96, 165, 250, 0);
-        palette[(int)PreviewLineKind.RowBandSide] = new ColorWithTransparency(147, 197, 253, 0);
+
+        // Все линии сетки (верх/низ ряда, боковые ограничители и столбцы) — один сплошной синий цвет,
+        // чтобы сетка читалась как обычные прямоугольные ячейки без «разноцветных» и осевых линий.
+        var gridLine = new ColorWithTransparency(59, 130, 246, 0);
+        palette[(int)PreviewLineKind.RowBandTop] = gridLine;
+        palette[(int)PreviewLineKind.RowBandBottom] = gridLine;
+        palette[(int)PreviewLineKind.RowBandSide] = gridLine;
+        palette[(int)PreviewLineKind.GridColumn] = gridLine;
+
         palette[(int)PreviewLineKind.OrderPathInRow] = new ColorWithTransparency(234, 88, 12, 0);
         palette[(int)PreviewLineKind.OrderPathRowJump] = new ColorWithTransparency(249, 115, 22, 0);
         palette[(int)PreviewLineKind.OrderArrow] = new ColorWithTransparency(194, 65, 12, 0);
@@ -20,7 +26,6 @@ internal static class PreviewColorPalette
         palette[(int)PreviewLineKind.MarkerNormal] = new ColorWithTransparency(15, 118, 110, 0);
         palette[(int)PreviewLineKind.MarkerConflict] = new ColorWithTransparency(220, 38, 38, 0);
         palette[(int)PreviewLineKind.MarkerReadOnly] = new ColorWithTransparency(217, 119, 6, 0);
-        palette[(int)PreviewLineKind.GridColumn] = new ColorWithTransparency(191, 219, 254, 0);
         palette[(int)PreviewLineKind.OrderLabel] = new ColorWithTransparency(15, 23, 42, 0);
         return palette;
     }

@@ -56,8 +56,9 @@ public sealed class ViewportPreviewBuilderTests
         Assert.Equal(2, layer.RowCount);
         Assert.Equal(3, layer.ElementCount); // id4 без координат не попадает в геометрию
 
-        // Сетка: осевые линии рядов + боковые стороны + рамка со столбцом.
-        Assert.Equal(2, layer.Segments.Count(s => s.Kind == PreviewLineKind.RowBandTop));
+        // Сетка: верх/низ каждого ряда + боковые стороны + рамка со столбцом; осевых линий нет.
+        Assert.Equal(0, layer.Segments.Count(s => s.Kind == PreviewLineKind.RowBandTop));
+        Assert.Equal(4, layer.Segments.Count(s => s.Kind == PreviewLineKind.RowBandBottom)); // 2 ряда × (верх + низ)
         Assert.Equal(4, layer.Segments.Count(s => s.Kind == PreviewLineKind.RowBandSide));
         Assert.Equal(3, layer.Segments.Count(s => s.Kind == PreviewLineKind.GridColumn)); // 2 рамки + 1 внутренняя граница
 

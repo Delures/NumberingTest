@@ -147,8 +147,7 @@ internal sealed class PreviewLevelLayoutCalculator
         var budget = ComputeLevelBudget(
             grid.Rows.Count,
             ordered,
-            columnXs.Length,
-            bounds.BandRightX - bounds.BandLeftX);
+            columnXs.Length);
 
         return new PreparedPreviewLevel(
             bucket.LevelId,
@@ -216,24 +215,12 @@ internal sealed class PreviewLevelLayoutCalculator
     private static PreviewSegmentBudget ComputeLevelBudget(
         int rowCount,
         List<PreviewOrderedElement> ordered,
-        int columnCount,
-        double bandWidth)
+        int columnCount)
     {
-        // Каждая полоса ряда сетки: осевая линия + верхняя/нижняя границы + 2 боковые стороны.
-        const int solidSegmentsPerBand = 5;
-        int solidBandCount = rowCount * solidSegmentsPerBand;
+        // Каждая полоса ряда сетки: верхняя/нижняя границы + 2 боковые стороны (осевой линии больше нет).
+        const int segmentsPerBand = 4;
+        int bandSegmentCount = rowCount * segmentsPerBand;
         int columnSegmentCount = 2 + columnCount;
-
-        PreviewGeometryPrimitives.ComputeDashPattern(
-            bandWidth,
-            bandWidth / 28.0,
-            250.0,
-            900.0,
-            MaxBandDashes,
-            out double bandDashLen,
-            out double bandStep);
-        int dashesPerBoundary = PreviewGeometryPrimitives.CountDashedSegments(bandWidth, bandDashLen, bandStep, MaxBandDashes);
-        int detailedBandSegmentCount = rowCount * (1 + 2 * dashesPerBoundary + 2);
 
         int solidPathCount = 0;
         int detailedPathCount = 0;
@@ -284,8 +271,8 @@ internal sealed class PreviewLevelLayoutCalculator
         }
 
         return new PreviewSegmentBudget(
-            solidBandCount,
-            detailedBandSegmentCount,
+            bandSegmentCount,
+            bandSegmentCount,
             columnSegmentCount,
             solidPathCount,
             detailedPathCount,
